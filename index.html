@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Controle de Estoque · Brava Beach Group</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="bar"></div>
+<section id="auth" hidden><div class="ac-card"><div class="logo"></div><div id="authBox"></div></div></section>
+
+<div id="app" hidden>
+  <aside id="side">
+    <div class="brand"><div class="logo"></div><small>CONTROLE DE ESTOQUE</small></div>
+    <nav id="menu"></nav><div class="sp"></div><div class="usr" id="who"></div>
+    <button class="nav" id="out">⎋ Sair</button>
+  </aside>
+  <div class="col">
+    <header class="top"><button class="burger" id="burger">☰</button>
+      <div class="gs"><input id="gq" type="search" placeholder="Buscar material, SKU ou ferramenta…" autocomplete="off"><div id="gres" hidden></div></div>
+      <div class="tdate" id="tdate"></div></header>
+    <main id="view"></main>
+  </div>
+</div>
+<div id="modal" hidden></div><div id="toast"></div><div id="print"></div>
+
+<script>
+/* ===== CONFIGURAÇÃO: cole aqui a URL da implantação do Apps Script (termina em /exec) ===== */
+const API_URL = 'COLE_AQUI_A_URL_DO_APPS_SCRIPT/exec';
+
+/* ===== Utilitários ===== */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = v => (+v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+const money = v => (+v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const dt = s => s ? new Date(s).toLocaleString('pt-BR') : '—';
+const hoje = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const debounce = (f, ms = 350) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
+const URL_QR = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+const URL_SCAN = 'https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js';
+const UN = ['UN','PÇ','CX','KG','L','M','M²','M³','ML','GL','PCT','RL','SC','BD','PT'];
+const EST = { DISPONIVEL: ['ok', 'Disponível'], EMPRESTADA: ['gold', 'Emprestada'], EM_REPARO: ['err', 'Em reparo'] };
+const MENU = [['dash','📊','Painel','estoque.ler'],['mat','🧱','Materiais','estoque.ler'],['alertas','🔔','Alertas de estoque','estoque.ler'],
+  ['mov','🔁','Movimentações','estoque.ler'],['fer','🛠️','Ferramentas','estoque.ler'],['rel','🖨️','Relatórios','estoque.ler'],
+  ['usr','👥','Usuários','usuarios.gerenciar'],['perf','🛡️','Perfis','perfis.gerenciar'],['perfil','👤','Meu perfil','']];
+let S = { token: null, user: null, perms: [], cats: null, pre: null }, busy = 0, LIB = {};
+try { S.token = sessionStorage.getItem('bb_t'); } catch (e) {}
+const saveTok = t => { S.token = t; try { t ? sessionStorage.setItem('bb_t', t) : sessionStorage.removeItem('bb_t'); } catch (e) {} };
+const can = p => !p || S.perms.includes('*') || S.perms.includes(p);
+
+function loading(d) { busy += d; $('#bar').style.width = busy > 0 ? '70%' : '0'; }
+function toast(m, k) { const t = document.createElement('div'); t.className = 't ' + (k || ''); t.textContent = m; $('#toast').appendChild(t); setTimeout(() => t.remove(), 4500); }
+/* Chamada à API (POST "simples" em text/plain: evita preflight CORS no Apps Script). Devolve o objeto de resposta ou null. */
+async function api(action, p, quiet) {
+  loading(1);
+  try {
+    const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action, token: S.token, p: p || {} }) });
+    const r = await res.json(); loading(-1);
+    if (r.ok) return r;
+    if (r.code === 'SESSION') { toast(r.error, 'err'); doLogout(true); }
+    else if (r.code === 'MUST_CHANGE') { toast(r.error, 'err'); S.user.debeCambiar = true; menu(); go('perfil'); }
+    else if (!quiet) toast(r.error || 'Erro', 'err');
+    return null;
+  } catch (e) { loading(-1); toast('Sem conexão com o servidor. Verifique API_URL e a implantação.', 'err'); return null; }
+}
+function lib(u) { return LIB[u] || (LIB[u] = new Promise((ok, ko) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => { delete LIB[u]; ko(); }; document.head.appendChild(s); })); }
+
+/* ===== Modal / formulários ===== */
+function closeModal() { if (S.q) { S.q.stop().catch(() => {}); S.q = null; } const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+$('#modal').addEventListener('click', e => { if (e.target.closest('[data-x]') || e.target.classList.contains('mb')) closeModal(); });
+function fld(x, v) {
+  const req = x.r ? 'required' : '', val = v == null ? '' : v;
+  let inp;
+  if (x.t === 'select') inp = `<select name="${x.k}" ${req}><option value=""></option>${x.o.map(o => { const a = Array.isArray(o) ? o : [o, o];
+    return `<option value="${esc(a[0])}" ${String(val) === String(a[0]) ? 'selected' : ''}>${esc(a[1])}</option>`; }).join('')}</select>`;
+  else if (x.t === 'checks') return `<div class="f w2"><span>${x.l}</span><div class="chks">${x.o.map(o => `<label class="chk"><input type="checkbox" name="${x.k}" value="${esc(o)}" ${(v || []).includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}</div></div>`;
+  else if (x.t === 'sig') return `<div class="f w2"><span>${x.l}</span><canvas class="sig" width="480" height="160"></canvas><button type="button" class="btn sm" data-clr>Limpar assinatura</button></div>`;
+  else inp = `<input name="${x.k}" type="${x.t || 'text'}" value="${esc(val)}" ${req} ${x.ro ? 'readonly' : ''} ${x.t === 'number' ? 'step="any" min="0"' : ''} ${x.t === 'password' ? 'autocomplete="new-password"' : ''}>`;
+  return `<label class="f ${x.w === 2 ? 'w2' : ''}"><span>${x.l}${x.r ? ' *' : ''}</span>${inp}</label>`;
+}
+function initSig(cv) {
+  const x = cv.getContext('2d'); x.lineWidth = 2.4; x.lineCap = 'round'; x.strokeStyle = '#14123A'; let d = 0, dirty = false;
+  const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.onpointerdown = e => { d = 1; cv.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...pt(e)); e.preventDefault(); };
+  cv.onpointermove = e => { if (!d) return; x.lineTo(...pt(e)); x.stroke(); dirty = true; };
+  cv.onpointerup = cv.onpointercancel = () => d = 0;
+  cv.clear = () => { x.clearRect(0, 0, cv.width, cv.height); dirty = false; };
+  cv.data = () => { if (!dirty) return ''; const t = document.createElement('canvas'); t.width = cv.width; t.height = cv.height; const c = t.getContext('2d');
+    c.fillStyle = '#fff'; c.fillRect(0, 0, t.width, t.height); c.drawImage(cv, 0, 0); return t.toDataURL('image/jpeg', 0.6); };
+}
+function openForm(title, fields, vals, fn, ok, ready) {
+  const m = $('#modal'); vals = vals || {};
+  m.innerHTML = `<div class="mb"><form class="card mc"><div class="mh"><h2>${title}</h2><button type="button" class="x" data-x>×</button></div>
+    <div class="fg">${fields.map(f => fld(f, vals[f.k])).join('')}</div>
+    <div class="mf"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn pri">✔ ${ok || 'Salvar'}</button></div></form></div>`;
+  m.hidden = false;
+  const f = $('form', m); $$('canvas.sig', f).forEach(initSig); const cl = $('[data-clr]', f); if (cl) cl.onclick = () => $('canvas.sig', f).clear();
+  if (ready) ready(f);
+  f.onsubmit = async e => { e.preventDefault(); const b = $('.pri', f); b.disabled = true; const fd = new FormData(f), d = {};
+    fields.forEach(x => { d[x.k] = x.t === 'checks' ? fd.getAll(x.k) : x.t === 'sig' ? $('canvas.sig', f).data() : fd.get(x.k); });
+    const r = await fn(d); b.disabled = false; if (r) closeModal(); };
+}
+function confirmBox(msg, fn) {
+  const m = $('#modal'); m.innerHTML = `<div class="mb"><div class="card mc" style="max-width:420px"><h2>${esc(msg)}</h2><div class="mf"><button class="btn ghost" data-x>Cancelar</button><button class="btn pri" id="yes">Confirmar</button></div></div></div>`;
+  m.hidden = false; $('#yes').onclick = async () => { closeModal(); await fn(); };
+}
+
+/* ===== Tabela paginada no servidor ===== */
+async function renderList(o) {
+  const r = await api(o.action, Object.assign({ size: o.size || 20, page: 1 }, o.p)); if (!r) return;
+  o.rows = r.rows; const box = $(o.box);
+  box.innerHTML = `<div class="tw"><table class="rs"><thead><tr>${o.cols.map(c => `<th>${c[0]}</th>`).join('')}${o.act ? '<th></th>' : ''}</tr></thead><tbody>
+    ${r.rows.map((x, i) => `<tr>${o.cols.map(c => `<td data-l="${c[0]}">${c[1](x)}</td>`).join('')}${o.act ? `<td class="ac">${o.act(x, i)}</td>` : ''}</tr>`).join('') || '<tr><td colspan="99" class="empty">Nenhum resultado</td></tr>'}
+    </tbody></table></div><div class="pg"><span>${r.total} registros</span><div><button class="btn sm" ${r.page < 2 ? 'disabled' : ''} data-pg="${r.page - 1}">‹</button> ${r.page} / ${r.pages}
+    <button class="btn sm" ${r.page >= r.pages ? 'disabled' : ''} data-pg="${r.page + 1}">›</button></div></div>`;
+  box.onclick = e => {
+    const g = e.target.closest('[data-pg]'); if (g) { o.p.page = +g.dataset.pg; renderList(o); return; }
+    const a = e.target.closest('[data-a]'); if (a) o.on(a.dataset.a, o.rows[+a.dataset.i]);
+  };
+}
+const btn = (a, i, t, c) => `<button class="btn sm ${c || ''}" data-a="${a}" data-i="${i}">${t}</button>`;
+
+/* ===== QR: etiquetas, pré-visualização, leitor ===== */
+const codeOf = it => it.sku || it.codigo;
+async function labels(items, kind) {
+  try { await lib(URL_QR); } catch (e) { return toast('Não foi possível carregar o gerador de QR', 'err'); }
+  const p = $('#print'); p.className = ''; p.innerHTML = '';
+  items.forEach(it => { const d = document.createElement('div'); d.className = 'lbl';
+    d.innerHTML = `<div class="qr"></div><b>${esc(codeOf(it))}</b><small>${esc(it.descricao)}</small>`; p.appendChild(d);
+    new QRCode($('.qr', d), { text: 'BB|' + kind + '|' + codeOf(it), width: 128, height: 128, correctLevel: QRCode.CorrectLevel.M }); });
+  setTimeout(() => window.print(), 400);
+}
+async function showQR(it, kind) {
+  try { await lib(URL_QR); } catch (e) { return toast('Não foi possível carregar o gerador de QR', 'err'); }
+  const m = $('#modal'); m.innerHTML = `<div class="mb"><div class="card mc" style="max-width:340px"><div class="mh"><h2>Código QR</h2><button class="x" data-x>×</button></div>
+    <div class="qrbox"><div id="qrv"></div><b>${esc(codeOf(it))}</b><span class="hint">${esc(it.descricao)}</span></div>
+    <div class="mf"><button class="btn gold" id="pq">🖨️ Imprimir etiqueta</button></div></div></div>`; m.hidden = false;
+  new QRCode($('#qrv'), { text: 'BB|' + kind + '|' + codeOf(it), width: 180, height: 180, correctLevel: QRCode.CorrectLevel.M });
+  $('#pq').onclick = () => labels([it], kind);
+}
+async function scan(cb) {
+  try { await lib(URL_SCAN); } catch (e) { return toast('Não foi possível carregar o leitor de QR', 'err'); }
+  const m = $('#modal'); m.innerHTML = `<div class="mb"><div class="card mc" style="max-width:420px"><div class="mh"><h2>Escanear QR</h2><button class="x" data-x>×</button></div>
+    <div id="reader"></div><p class="hint">Sem câmera? Use o campo manual ou um leitor USB/Bluetooth.</p></div></div>`; m.hidden = false;
+  const q = new Html5Qrcode('reader'); S.q = q; let done = 0;
+  q.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, t => { if (done) return; done = 1; closeModal(); cb(t); }, () => {})
+    .catch(() => { toast('Câmera indisponível. Use a digitação manual.', 'err'); S.q = null; });
+}
+function printHTML(title, body) {
+  const p = $('#print'); p.className = 'rep';
+  p.innerHTML = `<div class="rh"><div class="logo"></div><div><h2>${esc(title)}</h2><small>Gerado em ${new Date().toLocaleString('pt-BR')} por ${esc(S.user.nombre)}</small></div></div>${body}`;
+  window.onafterprint = () => { p.className = ''; p.innerHTML = ''; };
+  setTimeout(() => window.print(), 250);
+}
+
+/* ===== Autenticação (usa Auth.gs: login, forgot, reset) ===== */
+function authView(v) {
+  const b = $('#authBox');
+  const F = {
+    login: `<h1>Controle de Estoque</h1><p class="sub">Brava Beach Group · Obra</p><form id="f"><div class="fg" style="grid-template-columns:1fr">
+      <label class="f"><span>Usuário</span><input name="usuario" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+      <label class="f"><span>Senha</span><input name="password" type="password" required autocomplete="current-password"></label></div>
+      <button class="btn pri full">Entrar</button></form><div style="text-align:center;margin-top:10px"><button class="lnk" id="fg">Esqueceu a senha?</button></div>`,
+    forgot: `<h1>Recuperar acesso</h1><p class="sub">Informe seu usuário. Se houver e-mail cadastrado, enviaremos um link para definir a senha.</p><form id="f"><label class="f"><span>Usuário</span><input name="usuario" type="text" required autocapitalize="none" spellcheck="false"></label>
+      <button class="btn pri full">Enviar link</button></form><div style="text-align:center;margin-top:10px"><button class="lnk" id="bk">Voltar</button></div>`,
+    reset: `<h1>Nova senha</h1><p class="sub">Mínimo 10 caracteres, com maiúscula, minúscula e número.</p><form id="f"><label class="f"><span>Nova senha</span><input name="password" type="password" required autocomplete="new-password"></label>
+      <button class="btn pri full">Salvar</button></form>`
+  };
+  b.innerHTML = F[v]; $('#auth').hidden = false; $('#app').hidden = true;
+  const f = $('#f');
+  f.onsubmit = async e => { e.preventDefault(); const d = Object.fromEntries(new FormData(f)), B = $('.pri', f); B.disabled = true;
+    if (v === 'login') { const r = await api('login', d); if (r) { saveTok(r.token); S.user = r.user; S.perms = r.permisos; start(); } }
+    if (v === 'forgot') { const r = await api('forgot', d); if (r) { toast(r.msg, 'ok'); authView('login'); } }
+    if (v === 'reset') { d.token = new URLSearchParams(location.search).get('reset'); const r = await api('reset', d);
+      if (r) { toast(r.msg, 'ok'); history.replaceState(null, '', location.pathname); authView('login'); } }
+    B.disabled = false; };
+  if ($('#fg')) $('#fg').onclick = () => authView('forgot'); if ($('#bk')) $('#bk').onclick = () => authView('login');
+}
+async function doLogout(silent) { if (!silent && S.token) await api('logout', {}, true); saveTok(null); S.user = null; S.perms = []; authView('login'); }
+$('#out').onclick = () => doLogout();
+$('#burger').onclick = () => $('#side').classList.toggle('open');
+
+/* ===== Estrutura / busca global ===== */
+function menu() {
+  $('#menu').innerHTML = MENU.filter(m => can(m[3]) && (!S.user.debeCambiar || m[0] === 'perfil'))
+    .map(m => `<button class="nav ${S.view === m[0] ? 'on' : ''}" data-v="${m[0]}"><span>${m[1]}</span>${m[2]}</button>`).join('');
+  $('#who').textContent = S.user.nombre + ' · ' + S.user.rol;
+}
+$('#menu').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { $('#side').classList.remove('open'); go(b.dataset.v); } };
+function go(v) { S.view = v; menu(); $('#view').innerHTML = '<p class="hint">Carregando…</p>'; V[v](); window.scrollTo(0, 0); }
+function start() {
+  $('#auth').hidden = true; $('#app').hidden = false; $('#tdate').textContent = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  $('.gs').hidden = !can('estoque.ler'); go(S.user.debeCambiar ? 'perfil' : (can('estoque.ler') ? 'dash' : 'perfil'));
+}
+const gq = $('#gq'), gres = $('#gres');
+gq.oninput = debounce(async () => {
+  const q = gq.value.trim(); if (q.length < 2) { gres.hidden = true; return; }
+  const r = await api('estoque.buscar', { q }, true); if (!r) return;
+  gres.innerHTML = (r.materiais.length ? '<div class="gh">Materiais</div>' + r.materiais.map(m => `<div class="gr" data-t="m" data-q="${esc(m.sku)}"><span><b>${esc(m.sku)}</b> · ${esc(m.descricao)}</span>
+      <span class="bd ${+m.minimo > 0 && m.quantidade <= m.minimo ? 'err' : 'ok'}">${num(m.quantidade)} ${esc(m.unidade)}</span></div>`).join('') : '') +
+    (r.ferramentas.length ? '<div class="gh">Ferramentas</div>' + r.ferramentas.map(f => `<div class="gr" data-t="f" data-q="${esc(f.codigo)}"><span><b>${esc(f.codigo)}</b> · ${esc(f.descricao)}</span>
+      <span class="bd ${(EST[f.estado] || [''])[0]}">${(EST[f.estado] || ['', f.estado])[1]}</span></div>`).join('') : '') || '<div class="gr">Nenhum resultado</div>';
+  gres.hidden = false;
+}, 300);
+gres.onclick = e => { const g = e.target.closest('[data-t]'); if (!g) return; gres.hidden = true; gq.value = ''; S.pre = { q: g.dataset.q }; go(g.dataset.t === 'm' ? 'mat' : 'fer'); };
+document.addEventListener('click', e => { if (!e.target.closest('.gs')) gres.hidden = true; });
+
+const V = {};
+/* ===== Painel ===== */
+V.dash = async () => {
+  const r = await api('estoque.painel'); if (!r) return; const d = r, h = d.her, pct = h.total ? Math.round(h.EMPRESTADA / h.total * 100) : 0;
+  const mx = Math.max(1, ...d.dias.map(x => Math.max(x.ent, x.sai))), mc = Math.max(1, ...d.cats.map(c => c.n));
+  const hoje_ = d.dias[d.dias.length - 1];
+  $('#view').innerHTML = `<h1>Painel de Estoque</h1><p class="sub">Indicadores de materiais e ferramentas da obra</p>
+  <div class="kpis"><div class="kpi navy"><span>Itens em estoque</span><b>${d.totalMat}</b><small>${num(d.totalUn)} unidades somadas</small></div>
+  <div class="kpi ok"><span>Ferramentas em uso</span><b>${h.EMPRESTADA} / ${h.total}</b><small>${h.EM_REPARO} em reparo · ${h.DISPONIVEL} disponíveis</small><div class="ring" style="--p:${pct}"><span>${pct}%</span></div></div>
+  <div class="kpi err" style="cursor:pointer" onclick="go('alertas')"><span>Alertas de reposição</span><b>${d.totalBaixo}</b><small>itens no estoque mínimo ou abaixo</small></div>
+  <div class="kpi gold"><span>Movimentação de hoje</span><b>↑${num(hoje_.ent)} ↓${num(hoje_.sai)}</b><small>entradas · saídas</small></div></div>
+  <div class="grid2"><div class="card"><h2>⚠️ Materiais com estoque mínimo</h2><div class="tw" style="box-shadow:none;margin-top:10px"><table class="rs"><thead><tr><th>SKU</th><th>Descrição</th><th>Estoque</th><th>Mínimo</th><th>Falta</th></tr></thead><tbody>
+    ${d.baixo.map(x => `<tr><td data-l="SKU">${esc(x.sku)}</td><td data-l="Descrição">${esc(x.descricao)}</td><td data-l="Estoque"><span class="bd err">${num(x.quantidade)} ${esc(x.unidade)}</span></td><td data-l="Mínimo">${num(x.minimo)}</td><td data-l="Falta">${num(x.falta)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Todo o estoque está acima do mínimo ✅</td></tr>'}</tbody></table></div>
+    ${d.totalBaixo > 30 ? `<p class="hint">Mostrando 30 de ${d.totalBaixo}. Veja todos em "Alertas de estoque".</p>` : ''}</div>
+  <div class="card"><h2>Estoque por categoria</h2>${d.cats.map(c => `<div class="prl"><span>${esc(c.cat)}</span><span>${c.n}${c.baixo ? ` · <b style="color:var(--err)">${c.baixo} baixo(s)</b>` : ''}</span></div><div class="prog"><i class="${c.baixo ? 'r' : ''}" style="width:${c.n / mc * 100}%"></i></div>`).join('') || '<p class="hint">Sem materiais.</p>'}</div></div>
+  <div class="g3"><div class="card"><h2>Últimas movimentações</h2>${d.ultMat.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd ${x.tipo === 'SAIDA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span> ${num(x.quantidade)} · ${esc(x.descricao)}<br><small class="hint">${esc(String(x.data).slice(0, 16))} · ${esc(x.pessoal || x.destino)}</small></p>`).join('') || '<p class="hint">Sem movimentações.</p>'}</div>
+  <div class="card"><h2>Movimentação · 7 dias</h2><div class="lg"><i class="i1"></i>Entradas<i class="i2"></i>Saídas</div><div class="bars">${d.dias.map(x => `<div><div class="p"><i class="i1" style="height:${x.ent / mx * 100}%" title="Entradas ${x.ent}"></i><i class="i2" style="height:${x.sai / mx * 100}%" title="Saídas ${x.sai}"></i></div>${x.d.slice(5)}</div>`).join('')}</div></div>
+  <div class="card"><h2>🛠️ Ferramentas</h2>${d.ultFer.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd gold">${esc(x.acao)}</span> ${esc(x.descricao)}<br><small class="hint">${esc(String(x.data).slice(0, 16))} · ${esc(x.responsavel || x.oficina)}</small></p>`).join('') || '<p class="hint">Sem movimentações.</p>'}
+  <h2 style="margin-top:14px">⏳ A vencer (30 dias)</h2>${d.venc.map(x => `<p style="margin:6px 0;font-size:.88rem">${esc(x.descricao)} <span class="bd warn">${esc(x.dataValidade)}</span></p>`).join('') || '<p class="hint">Nenhum vencimento próximo.</p>'}</div></div>`;
+};
+
+/* ===== Materiais / Alertas ===== */
+async function cats(force) { if (!S.cats || force) { const r = await api('estoque.categorias'); S.cats = r ? r.categorias : []; } return S.cats; }
+const subsOf = n => (S.cats.find(c => c.nome === n) || { subs: [] }).subs;
+const MF = () => [{ k: 'sku', l: 'SKU (automático se vazio)' }, { k: 'descricao', l: 'Descrição do produto', r: 1, w: 2 },
+  { k: 'categoria', l: 'Categoria', t: 'select', o: S.cats.map(c => c.nome), r: 1 }, { k: 'subcategoria', l: 'Subcategoria', t: 'select', o: [] },
+  { k: 'unidade', l: 'Unidade de medida', t: 'select', o: UN, r: 1 }, { k: 'preco', l: 'Preço unitário (R$)', t: 'number' },
+  { k: 'quantidade', l: 'Quantidade', t: 'number', r: 1 }, { k: 'minimo', l: 'Estoque mínimo', t: 'number' },
+  { k: 'dataChegada', l: 'Data de chegada', t: 'date' }, { k: 'dataValidade', l: 'Data de validade', t: 'date' },
+  { k: 'fornecedor', l: 'Fornecedor' }, { k: 'notaFiscal', l: 'Nº da nota fiscal' }];
+const subHook = f => { const c = $('[name=categoria]', f), s = $('[name=subcategoria]', f), cur = s.dataset.cur;
+  const fill = (keep) => { s.innerHTML = '<option value=""></option>' + subsOf(c.value).map(n => `<option ${n === keep ? 'selected' : ''}>${esc(n)}</option>`).join(''); };
+  fill(cur); c.onchange = () => fill(''); };
+function matForm(title, vals, fn, ok) {
+  const F = MF(); openForm(title, F, vals, fn, ok, f => { const s = $('[name=subcategoria]', f); s.dataset.cur = (vals && vals.subcategoria) || ''; subHook(f); });
+}
+V.mat = async (opt) => {
+  opt = opt || {}; await cats(); const ed = can('estoque.escrever'), pre = S.pre; S.pre = null;
+  const o = { action: 'estoque.matListar', box: '#lst', p: { q: pre ? pre.q : '', cat: '', sub: '', baixo: !!opt.baixo, page: 1 },
+    cols: [['SKU', x => esc(x.sku)], ['Descrição', x => esc(x.descricao)], ['Categoria', x => esc(x.categoria) + (x.subcategoria ? `<br><small class="hint">${esc(x.subcategoria)}</small>` : '')],
+      ['Und', x => esc(x.unidade)], ['Estoque', x => `<span class="bd ${+x.minimo > 0 && +x.quantidade <= +x.minimo ? 'err' : 'ok'}">${num(x.quantidade)}</span>`], ['Mín.', x => num(x.minimo)],
+      ['Preço', x => money(x.preco)], ['Validade', x => esc(x.dataValidade || '—')]],
+    act: (x, i) => btn('qr', i, 'QR') + (ed ? btn('ed', i, '✏️') + btn('del', i, '🗑️', 'dng') : ''),
+    on: (a, x) => {
+      if (a === 'qr') showQR(x, 'M');
+      if (a === 'ed') matForm('Editar material', x, async d => { d.id = x.id; const r = await api('estoque.matSalvar', d); if (r) { toast('Material atualizado', 'ok'); S.cats = null; await cats(); renderList(o); } return r; }, 'Salvar alterações');
+      if (a === 'del') confirmBox('Excluir "' + x.descricao + '"?', async () => { if (await api('estoque.matExcluir', { id: x.id })) { toast('Material excluído', 'ok'); renderList(o); } }); } };
+  $('#view').innerHTML = `<h1>${opt.baixo ? 'Alertas de estoque mínimo' : 'Materiais'}</h1><p class="sub">${opt.baixo ? 'Materiais no estoque mínimo ou abaixo dele' : 'Cadastro, consulta e etiquetas QR'}</p>
+  <div class="tb"><input type="search" id="q" placeholder="Buscar SKU, descrição, fornecedor ou NF…" value="${esc(o.p.q)}">
+  <select id="cat"><option value="">Todas as categorias</option>${S.cats.map(c => `<option>${esc(c.nome)}</option>`).join('')}</select><select id="sub"><option value="">Subcategoria</option></select>
+  <span class="sp"></span><button class="btn" id="pl">🖨️ Etiquetas (página)</button>${ed ? '<button class="btn" id="ns">+ Subcategoria</button><button class="btn gold" id="nw">+ Novo material</button>' : ''}</div><div id="lst"></div>`;
+  $('#q').oninput = debounce(e => { o.p.q = e.target.value; o.p.page = 1; renderList(o); });
+  $('#cat').onchange = e => { o.p.cat = e.target.value; o.p.sub = ''; o.p.page = 1; $('#sub').innerHTML = '<option value="">Subcategoria</option>' + subsOf(e.target.value).map(n => `<option>${esc(n)}</option>`).join(''); renderList(o); };
+  $('#sub').onchange = e => { o.p.sub = e.target.value; o.p.page = 1; renderList(o); };
+  $('#pl').onclick = () => o.rows && o.rows.length && labels(o.rows, 'M');
+  if (ed) {
+    $('#nw').onclick = () => matForm('Novo material', { unidade: 'UN', quantidade: 0 }, async d => { const r = await api('estoque.matSalvar', d);
+      if (r) { toast('Material cadastrado: ' + r.sku, 'ok'); S.cats = null; await cats(); renderList(o); setTimeout(() => showQR({ sku: r.sku, descricao: d.descricao }, 'M'), 0); } return r; }, 'Registrar material');
+    $('#ns').onclick = () => openForm('Nova subcategoria', [{ k: 'categoria', l: 'Categoria', t: 'select', o: S.cats.map(c => c.nome), r: 1 }, { k: 'nome', l: 'Subcategoria', r: 1 }], {},
+      async d => { const r = await api('estoque.subSalvar', d); if (r) { S.cats = r.categorias; toast('Subcategoria adicionada', 'ok'); } return r; }, 'Adicionar');
+  }
+  renderList(o);
+};
+V.alertas = () => V.mat({ baixo: true });
+
+/* ===== Movimentações (saída por QR ou manual) ===== */
+V.mov = () => {
+  let cart = []; const mv = can('estoque.movimentar');
+  $('#view').innerHTML = `<h1>Movimentações de material</h1><p class="sub">Escaneie o QR ou digite o SKU para registrar saídas e entradas.</p>
+  ${mv ? `<div class="cols"><div class="card"><h2>1 · Material</h2><div class="tb"><input id="cod" placeholder="SKU do material" autocomplete="off" style="flex:1">
+    <button class="btn pri" id="add">Adicionar</button><button class="btn gold" id="cam">📷 Escanear</button></div><div id="last"></div><div id="cart"></div></div>
+  <div class="card"><h2>2 · Dados da movimentação</h2><div class="fg" style="margin-top:10px">
+    <label class="f w2"><span>Tipo</span><select id="tp"><option value="SAIDA">Saída (retirada)</option><option value="ENTRADA">Entrada (reposição)</option></select></label>
+    <label class="f"><span>Destino *</span><input id="dst" placeholder="Ex.: Torre A · 3º andar"></label><label class="f"><span>Retirado por *</span><input id="per"></label></div>
+    <button class="btn gold full" id="reg">✔ Registrar movimentação</button></div></div>` : ''}
+  <h2 style="margin:22px 0 8px">Histórico recente</h2><div id="hist"></div>`;
+  const draw = () => { $('#cart').innerHTML = cart.length ? `<table><tbody>${cart.map((c, i) => `<tr><td><b>${esc(c.sku)}</b><br><small class="hint">${esc(c.descricao)}</small></td>
+    <td style="width:120px"><input type="number" min="0" step="any" value="${c.quantidade}" data-q="${i}"><small class="hint">Estoque ${num(c.stock)} ${esc(c.unidade)}</small></td>
+    <td class="ac"><button class="btn sm dng" data-r="${i}">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="hint">Nenhum material na lista.</p>'; };
+  const addCode = async t => { t = String(t || '').trim(); if (!t) return; const r = await api('estoque.matCodigo', { codigo: t }); if (!r) return; const m = r.material;
+    const e = cart.find(c => c.id === m.id); if (e) e.quantidade++; else cart.push({ id: m.id, sku: m.sku, descricao: m.descricao, unidade: m.unidade, stock: m.quantidade, quantidade: 1 });
+    $('#last').innerHTML = `<div class="lastscan"><b>${esc(m.sku)}</b> — ${esc(m.descricao)}<br><small>Estoque atual: ${num(m.quantidade)} ${esc(m.unidade)}</small></div>`;
+    $('#cod').value = ''; draw(); $('#cod').focus(); };
+  const H = { action: 'estoque.movListar', box: '#hist', p: { page: 1 }, cols: [['Data', x => esc(String(x.data).slice(0, 16))], ['SKU', x => esc(x.sku)], ['Descrição', x => esc(x.descricao)],
+    ['Tipo', x => `<span class="bd ${x.tipo === 'SAIDA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span>`], ['Qtd.', x => num(x.quantidade)],
+    ['Destino', x => esc(x.destino)], ['Retirado por', x => esc(x.pessoal)], ['Usuário', x => esc(x.usuario)]] };
+  if (mv) {
+    draw(); $('#add').onclick = () => addCode($('#cod').value);
+    $('#cod').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addCode(e.target.value); } };   // leitores USB/Bluetooth
+    $('#cam').onclick = () => scan(addCode);
+    $('#cart').oninput = e => { if (e.target.dataset.q) cart[+e.target.dataset.q].quantidade = parseFloat(e.target.value) || 0; };
+    $('#cart').onclick = e => { const r = e.target.closest('[data-r]'); if (r) { cart.splice(+r.dataset.r, 1); draw(); } };
+    $('#reg').onclick = async () => { const r = await api('estoque.movRegistrar', { tipo: $('#tp').value, destino: $('#dst').value, pessoal: $('#per').value, itens: cart.map(c => ({ id: c.id, quantidade: c.quantidade })) });
+      if (r) { toast('Movimentação registrada (' + r.registrados + ' itens)', 'ok'); cart = []; $('#last').innerHTML = ''; draw(); renderList(H); } };
+  }
+  renderList(H);
+};
+
+/* ===== Ferramentas ===== */
+const HF = [{ k: 'codigo', l: 'Nº de controle interno (automático se vazio)' }, { k: 'descricao', l: 'Descrição', r: 1, w: 2 }, { k: 'serie', l: 'Número de série' }, { k: 'modelo', l: 'Modelo' }];
+V.fer = () => {
+  const ed = can('estoque.escrever'), mvp = can('estoque.movimentar'), pre = S.pre; S.pre = null;
+  const o = { action: 'estoque.ferListar', box: '#lst', p: { q: pre ? pre.q : '', estado: '', page: 1 },
+    cols: [['Controle', x => esc(x.codigo)], ['Descrição', x => esc(x.descricao)], ['Série', x => esc(x.serie)], ['Modelo', x => esc(x.modelo)],
+      ['Estado', x => { const e = EST[x.estado] || ['', x.estado]; return `<span class="bd ${e[0]}">${e[1]}</span>`; }],
+      ['Detalhe', x => x.estado === 'EMPRESTADA' ? '👷 ' + esc(x.responsavel) : x.estado === 'EM_REPARO' ? esc(x.oficina) + ' · OS ' + esc(x.ordemServico) : '—']],
+    act: (x, i) => btn('qr', i, 'QR') + (mvp ? btn('mv', i, '↔ Mover', 'gold') : '') + (ed ? btn('ed', i, '✏️') + btn('del', i, '🗑️', 'dng') : ''),
+    on: (a, x) => {
+      if (a === 'qr') showQR(x, 'F'); if (a === 'mv') mover(x);
+      if (a === 'ed') openForm('Editar ferramenta', HF, x, async d => { d.id = x.id; const r = await api('estoque.ferSalvar', d); if (r) { toast('Ferramenta atualizada', 'ok'); renderList(o); } return r; }, 'Salvar alterações');
+      if (a === 'del') confirmBox('Excluir "' + x.descricao + '"?', async () => { if (await api('estoque.ferExcluir', { id: x.id })) { toast('Ferramenta excluída', 'ok'); renderList(o); } }); } };
+  const step = (x, acao) => {
+    const F = { EMPRESTAR: [{ k: 'responsavel', l: 'Funcionário que recebe a ferramenta', r: 1, w: 2 }],
+      DEVOLVER: [{ k: 'assinatura', t: 'sig', l: 'Assinatura digital de ' + (x.responsavel || 'quem devolve') + ' (devolução)' }],
+      REPARO: [{ k: 'oficina', l: 'Oficina / assistência técnica', r: 1 }, { k: 'ordemServico', l: 'Nº da ordem de serviço', r: 1 }] }[acao];
+    const send = async d => { d.id = x.id; d.acao = acao; const r = await api('estoque.ferMover', d); if (r) { toast('Estado: ' + (EST[r.estado] || ['', r.estado])[1], 'ok'); renderList(o); } return r; };
+    if (!F) return confirmBox('Registrar retorno de "' + x.descricao + '" do reparo?', () => send({}));
+    openForm({ EMPRESTAR: 'Emprestar', DEVOLVER: 'Devolução', REPARO: 'Enviar para reparo' }[acao] + ': ' + esc(x.codigo), F, {}, send, 'Registrar');
+  };
+  const mover = x => {
+    const A = { DISPONIVEL: [['EMPRESTAR', '🤝 Emprestar a funcionário'], ['REPARO', '🔧 Enviar para reparo']], EMPRESTADA: [['DEVOLVER', '↩️ Registrar devolução (com assinatura digital)'], ['REPARO', '🔧 Enviar para reparo']],
+      EM_REPARO: [['RETORNO', '✅ Retorno do reparo']] }[x.estado] || [];
+    const m = $('#modal'); m.innerHTML = `<div class="mb"><div class="card mc" style="max-width:420px"><div class="mh"><h2>${esc(x.codigo)} · ${esc(x.descricao)}</h2><button class="x" data-x>×</button></div>
+      <div class="mlist">${A.map(a => `<button class="btn" data-ac="${a[0]}">${a[1]}</button>`).join('')}</div></div></div>`; m.hidden = false;
+    $$('[data-ac]', m).forEach(b => b.onclick = () => step(x, b.dataset.ac));
+  };
+  $('#view').innerHTML = `<h1>Ferramentas</h1><p class="sub">Controle de ferramentas, empréstimos e reparos</p>
+  <div class="tb"><input type="search" id="q" placeholder="Buscar controle, descrição, série, modelo…" value="${esc(o.p.q)}"><select id="es"><option value="">Todos os estados</option>
+  ${Object.keys(EST).map(k => `<option value="${k}">${EST[k][1]}</option>`).join('')}</select><button class="btn" id="sc">📷 Escanear</button>
+  <span class="sp"></span><button class="btn" id="pl">🖨️ Etiquetas (página)</button>${ed ? '<button class="btn gold" id="nw">+ Nova ferramenta</button>' : ''}</div><div id="lst"></div>`;
+  $('#q').oninput = debounce(e => { o.p.q = e.target.value; o.p.page = 1; renderList(o); });
+  $('#es').onchange = e => { o.p.estado = e.target.value; o.p.page = 1; renderList(o); };
+  $('#pl').onclick = () => o.rows && o.rows.length && labels(o.rows, 'F');
+  $('#sc').onclick = () => scan(async t => { const r = await api('estoque.ferCodigo', { codigo: t }); if (r) mvp ? mover(r.ferramenta) : showQR(r.ferramenta, 'F'); });
+  if (ed) $('#nw').onclick = () => openForm('Nova ferramenta', HF, {}, async d => { const r = await api('estoque.ferSalvar', d);
+    if (r) { toast('Ferramenta cadastrada: ' + r.codigo, 'ok'); renderList(o); setTimeout(() => showQR({ codigo: r.codigo, descricao: d.descricao }, 'F'), 0); } return r; }, 'Registrar ferramenta');
+  renderList(o);
+};
+
+/* ===== Relatórios imprimíveis ===== */
+V.rel = () => {
+  $('#view').innerHTML = `<h1>Relatórios</h1><p class="sub">Gere e imprima os registros de uma data.</p><div class="cols">
+  <div class="card"><h2>🛠️ Ferramentas emprestadas no dia</h2><div class="tb"><input type="date" id="df" value="${hoje()}"><button class="btn pri" id="gf">Gerar</button><button class="btn gold" id="pf" hidden>🖨️ Imprimir</button></div><div class="relres" id="rf"></div></div>
+  <div class="card"><h2>🧱 Material retirado na data</h2><div class="tb"><input type="date" id="dm" value="${hoje()}"><button class="btn pri" id="gm">Gerar</button><button class="btn gold" id="pm" hidden>🖨️ Imprimir</button></div><div class="relres" id="rm"></div></div></div>`;
+  const R = {}, tb = (h, rows) => `<div class="tw"><table><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${h.length}" class="empty">Sem registros nesta data</td></tr>`}</tbody></table></div>`;
+  $('#gf').onclick = async () => { const r = await api('estoque.relFerramentas', { data: $('#df').value }); if (!r) return;
+    R.f = { t: 'Ferramentas emprestadas em ' + r.data.split('-').reverse().join('/'), b: tb(['Hora', 'Controle', 'Ferramenta', 'Ação', 'Funcionário', 'Assinatura', 'Estado atual'],
+      r.linhas.map(x => `<tr><td>${esc(x.hora)}</td><td>${esc(x.codigo)}</td><td>${esc(x.descricao)}</td><td>${esc(x.acao)}</td><td>${esc(x.responsavel)}</td><td>${x.assinado ? 'Assinada' : '—'}</td><td>${esc((EST[x.estadoAtual] || ['', x.estadoAtual])[1])}</td></tr>`).join('')) };
+    $('#rf').innerHTML = R.f.b; $('#pf').hidden = false; };
+  $('#gm').onclick = async () => { const r = await api('estoque.relMateriais', { data: $('#dm').value }); if (!r) return;
+    R.m = { t: 'Material retirado em ' + r.data.split('-').reverse().join('/'), b: '<h3>Resumo por material</h3>' + tb(['SKU', 'Descrição', 'Qtd. retirada', 'Retiradas'],
+      r.resumo.map(x => `<tr><td>${esc(x.sku)}</td><td>${esc(x.descricao)}</td><td>${num(x.total)}</td><td>${x.retiradas}</td></tr>`).join('')) +
+      '<h3>Detalhe</h3>' + tb(['Hora', 'SKU', 'Descrição', 'Qtd.', 'Destino', 'Retirado por'], r.detalhes.map(x => `<tr><td>${esc(x.hora)}</td><td>${esc(x.sku)}</td><td>${esc(x.descricao)}</td><td>${num(x.quantidade)}</td><td>${esc(x.destino)}</td><td>${esc(x.pessoal)}</td></tr>`).join('')) };
+    $('#rm').innerHTML = R.m.b; $('#pm').hidden = false; };
+  $('#pf').onclick = () => printHTML(R.f.t, R.f.b); $('#pm').onclick = () => printHTML(R.m.t, R.m.b);
+};
+
+/* ===== Usuários e perfis (Auth.gs) ===== */
+V.usr = async () => {
+  let r = await api('listUsers'); if (!r) return; let users = r.users, roles = r.roles, q = '';
+  const F = nw => [nw ? { k: 'usuario', l: 'Usuário (login): 3 a 30 letras minúsculas, números, . - _', r: 1, w: 2 } : { k: 'usuario', l: 'Usuário (login)', ro: 1, w: 2 },
+    { k: 'nombre', l: 'Nome', r: 1 }, { k: 'rol', l: 'Perfil', t: 'select', o: roles, r: 1 }, { k: 'email', l: 'E-mail (opcional · recuperação de senha)', t: 'email', w: 2 }]
+    .concat(nw ? [{ k: 'password', l: 'Senha provisória (obrigatória se não houver e-mail)', t: 'password', w: 2 }] : [{ k: 'estado', l: 'Status', t: 'select', o: [['activo', 'Ativo'], ['inactivo', 'Inativo']], r: 1 }]);
+  const draw = () => { const a = users.filter(u => !q || (u.usuario + u.nombre + u.email).toLowerCase().includes(q));
+    $('#lst').innerHTML = `<div class="tw"><table class="rs"><thead><tr><th>Usuário</th><th>Nome</th><th>Perfil</th><th>Status</th><th>Último acesso</th><th></th></tr></thead><tbody>
+    ${a.map(u => `<tr><td data-l="Usuário"><b>${esc(u.usuario)}</b></td><td data-l="Nome">${esc(u.nombre)}</td><td data-l="Perfil"><span class="bd gold">${esc(u.rol)}</span></td>
+    <td data-l="Status">${u.estado === 'activo' ? '<span class="bd ok">Ativo</span>' : '<span class="bd err">Inativo</span>'}</td><td data-l="Último acesso">${dt(u.ultimoLogin)}</td>
+    <td class="ac"><button class="btn sm" data-e="${u.id}">✏️ Editar</button> <button class="btn sm" data-p="${u.id}">🔑 Redefinir</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nenhum usuário</td></tr>'}</tbody></table></div>`; };
+  $('#view').innerHTML = `<h1>Usuários</h1><p class="sub">O administrador cadastra os acessos. O login é um nome de usuário; não precisa de e-mail nem de conta Google.</p>
+  <div class="tb"><input type="search" id="q" placeholder="Buscar usuário…"><span class="sp"></span><button class="btn gold" id="nw">+ Novo usuário</button></div><div id="lst"></div>`;
+  draw(); $('#q').oninput = e => { q = e.target.value.toLowerCase(); draw(); };
+  $('#nw').onclick = () => openForm('Novo usuário', F(true), {}, async d => { const x = await api('createUser', d); if (x) { users = x.users; draw(); toast(x.aviso || 'Usuário criado', x.aviso ? 'err' : 'ok'); } return x; }, 'Registrar usuário');
+  $('#lst').onclick = e => { const b = e.target.closest('[data-e],[data-p]'); if (!b) return; const u = users.find(x => x.id === (b.dataset.e || b.dataset.p));
+    if (b.dataset.p) return openForm('Redefinir senha: ' + esc(u.usuario), [{ k: 'password', t: 'password', w: 2, r: !u.email,
+      l: u.email ? 'Senha provisória (deixe vazio para enviar link ao e-mail)' : 'Senha provisória (10+ caracteres, Aa1)' }], {},
+      async d => { d.id = u.id; const x = await api('resetUser', d); if (x) toast(d.password ? 'Senha provisória definida; será exigida a troca no próximo acesso' : 'E-mail enviado', 'ok'); return x; }, 'Confirmar');
+    openForm('Editar usuário', F(false), u, async d => { d.id = u.id; const x = await api('updateUser', d); if (x) { users = x.users; draw(); toast('Usuário atualizado', 'ok'); } return x; }, 'Salvar alterações'); };
+};
+V.perf = async () => {
+  let r = await api('listRoles'); if (!r) return; let roles = r.roles; const P = r.permisos;
+  const draw = () => { $('#lst').innerHTML = `<div class="tw"><table class="rs"><thead><tr><th>Perfil</th><th>Descrição</th><th>Permissões</th><th></th></tr></thead><tbody>
+    ${roles.map((x, i) => `<tr><td data-l="Perfil"><b>${esc(x.rol)}</b></td><td data-l="Descrição">${esc(x.descripcion)}</td><td data-l="Permissões">${String(x.permisos).split(',').map(p => `<span class="bd">${esc(p)}</span>`).join(' ')}</td>
+    <td class="ac">${x.rol === 'Admin' ? '' : `<button class="btn sm" data-i="${i}">✏️ Editar</button>`}</td></tr>`).join('')}</tbody></table></div>`; };
+  const form = (title, v, nw) => openForm(title, [{ k: 'rol', l: 'Nome do perfil', r: 1, ro: !nw }, { k: 'descripcion', l: 'Descrição', w: 2 }, { k: 'permisos', t: 'checks', l: 'Permissões', o: P }], v,
+    async d => { const x = await api('saveRole', d); if (x) { roles = x.roles; draw(); toast('Perfil salvo', 'ok'); } return x; }, 'Salvar perfil');
+  $('#view').innerHTML = `<h1>Perfis e permissões</h1><p class="sub">Defina o que cada perfil pode fazer. As permissões são validadas no servidor a cada operação.</p>
+  <div class="tb"><span class="sp"></span><button class="btn gold" id="nw">+ Novo perfil</button></div><div id="lst"></div>`;
+  draw(); $('#nw').onclick = () => form('Novo perfil', { permisos: ['estoque.ler'] }, true);
+  $('#lst').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const x = roles[+b.dataset.i]; form('Editar perfil', { rol: x.rol, descripcion: x.descripcion, permisos: String(x.permisos).split(',') }, false); };
+};
+
+/* ===== Meu perfil ===== */
+V.perfil = () => {
+  $('#view').innerHTML = `<h1>Meu perfil</h1><p class="sub">usuário <b>${esc(S.user.usuario)}</b> · perfil ${esc(S.user.rol)}</p>
+  ${S.user.debeCambiar ? '<div class="card" style="border-left:4px solid var(--gold);margin-bottom:14px">🔐 Você precisa alterar sua senha antes de continuar.</div>' : ''}
+  <div class="cols"><form class="card" id="pf"><h2>Dados</h2><label class="f" style="margin-top:10px"><span>Nome</span><input name="nombre" required value="${esc(S.user.nombre)}"></label><button class="btn pri full">Salvar</button></form>
+  <form class="card" id="pw"><h2>Alterar senha</h2><div class="fg" style="grid-template-columns:1fr;margin-top:10px">
+  <label class="f"><span>Senha atual</span><input name="actual" type="password" required autocomplete="current-password"></label>
+  <label class="f"><span>Nova senha (10+, Aa1)</span><input name="nueva" type="password" required autocomplete="new-password"></label>
+  <label class="f"><span>Repetir nova senha</span><input name="rep" type="password" required autocomplete="new-password"></label></div><button class="btn pri full">Atualizar</button></form></div>`;
+  $('#pf').onsubmit = async e => { e.preventDefault(); const r = await api('profile', Object.fromEntries(new FormData(e.target))); if (r) { S.user = r.user; menu(); toast('Perfil atualizado', 'ok'); } };
+  $('#pw').onsubmit = async e => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    if (d.nueva !== d.rep) return toast('As senhas novas não coincidem', 'err');
+    const r = await api('changePass', d); if (r) { S.user.debeCambiar = false; toast('Senha atualizada', 'ok'); menu(); go(can('estoque.ler') ? 'dash' : 'perfil'); } };
+};
+
+/* ===== Inicialização ===== */
+(async function boot() {
+  if (new URLSearchParams(location.search).get('reset')) return authView('reset');
+  if (S.token) { const r = await api('me', {}, true); if (r) { S.user = r.user; S.perms = r.permisos; return start(); } saveTok(null); }
+  authView('login');
+})();
+</script>
+</body></html>
