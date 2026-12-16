@@ -99,3 +99,7 @@ canvas.sig{touch-action:none;border:2px dashed var(--bd);border-radius:10px;back
 @media print{
  #print.rep{display:block}.rep table{width:100%;font-size:11px;border-collapse:collapse}.rep th,.rep td{border:1px solid #999;padding:4px 6px}
  .logo{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+
+/* kits de EPIs */
+.krow{display:grid;grid-template-columns:1fr 90px auto;gap:8px;margin-bottom:8px}
+.kits{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
