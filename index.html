@@ -38,9 +38,9 @@ const hoje = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).t
 const debounce = (f, ms = 350) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
 const URL_QR = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
 const URL_SCAN = 'https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js';
-const UN = ['UN','PÇ','CX','KG','L','M','M²','M³','ML','GL','PCT','RL','SC','BD','PT'];
+const UN = ['UN','PÇ','CX','KG','L','M','M²','M³','ML','GL','PCT','RL','SC','BD','PCT'];
 const EST = { DISPONIVEL: ['ok', 'Disponível'], EMPRESTADA: ['gold', 'Emprestada'], EM_REPARO: ['err', 'Em reparo'] };
-const MENU = [['dash','📊','Painel','estoque.ler'],['mat','🧱','Materiais','estoque.ler'],['alertas','🔔','Alertas de estoque','estoque.ler'],
+const MENU = [['dash','📊','Dashboard','estoque.ler'],['mat','🧱','Materiais','estoque.ler'],['alertas','🔔','Alertas de estoque','estoque.ler'],
   ['mov','🔁','Movimentações','estoque.ler'],['fer','🛠️','Ferramentas','estoque.ler'],['maq','🚜','Máquinas alugadas','estoque.ler'],['epi','🦺','EPIs','estoque.ler'],['func','👷','Funcionários','estoque.ler'],['rel','🖨️','Relatórios','estoque.ler'],
   ['usr','👥','Usuários','usuarios.gerenciar'],['perf','🛡️','Perfis','perfis.gerenciar'],['perfil','👤','Meu perfil','']];
 let S = { token: null, user: null, perms: [], cats: null, pre: null }, busy = 0, LIB = {};
