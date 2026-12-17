@@ -22,11 +22,11 @@
     <main id="view"></main>
   </div>
 </div>
-<div id="modal" hidden></div><div id="toast"></div><div id="print"></div>
+<datalist id="dlfunc"></datalist><div id="modal" hidden></div><div id="toast"></div><div id="print"></div>
 
 <script>
 /* ===== CONFIGURAÇÃO: cole aqui a URL da implantação do Apps Script (termina em /exec) ===== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbx5gVCzhE-abQFeNPBts0aR78iH4xnv9eowAPAbalBioT2XWTbMWPuP4hMUlm0JQMs/exec';
+const API_URL = 'COLE_AQUI_A_URL_DO_APPS_SCRIPT/exec';
 
 /* ===== Utilitários ===== */
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -41,7 +41,7 @@ const URL_SCAN = 'https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html
 const UN = ['UN','PÇ','CX','KG','L','M','M²','M³','ML','GL','PCT','RL','SC','BD','PT'];
 const EST = { DISPONIVEL: ['ok', 'Disponível'], EMPRESTADA: ['gold', 'Emprestada'], EM_REPARO: ['err', 'Em reparo'] };
 const MENU = [['dash','📊','Painel','estoque.ler'],['mat','🧱','Materiais','estoque.ler'],['alertas','🔔','Alertas de estoque','estoque.ler'],
-  ['mov','🔁','Movimentações','estoque.ler'],['fer','🛠️','Ferramentas','estoque.ler'],['rel','🖨️','Relatórios','estoque.ler'],
+  ['mov','🔁','Movimentações','estoque.ler'],['fer','🛠️','Ferramentas','estoque.ler'],['maq','🚜','Máquinas alugadas','estoque.ler'],['epi','🦺','EPIs','estoque.ler'],['func','👷','Funcionários','estoque.ler'],['rel','🖨️','Relatórios','estoque.ler'],
   ['usr','👥','Usuários','usuarios.gerenciar'],['perf','🛡️','Perfis','perfis.gerenciar'],['perfil','👤','Meu perfil','']];
 let S = { token: null, user: null, perms: [], cats: null, pre: null }, busy = 0, LIB = {};
 try { S.token = sessionStorage.getItem('bb_t'); } catch (e) {}
@@ -74,9 +74,11 @@ function fld(x, v) {
   let inp;
   if (x.t === 'select') inp = `<select name="${x.k}" ${req}><option value=""></option>${x.o.map(o => { const a = Array.isArray(o) ? o : [o, o];
     return `<option value="${esc(a[0])}" ${String(val) === String(a[0]) ? 'selected' : ''}>${esc(a[1])}</option>`; }).join('')}</select>`;
+  else if (x.t === 'textarea') inp = `<textarea name="${x.k}" rows="8" placeholder="${esc(x.ph || '')}" ${req}></textarea>`;
   else if (x.t === 'checks') return `<div class="f w2"><span>${x.l}</span><div class="chks">${x.o.map(o => `<label class="chk"><input type="checkbox" name="${x.k}" value="${esc(o)}" ${(v || []).includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}</div></div>`;
+  else if (x.t === 'note') return `<div class="f w2"><div class="lastscan">${x.h}</div></div>`;
   else if (x.t === 'sig') return `<div class="f w2"><span>${x.l}</span><canvas class="sig" width="480" height="160"></canvas><button type="button" class="btn sm" data-clr>Limpar assinatura</button></div>`;
-  else inp = `<input name="${x.k}" type="${x.t || 'text'}" value="${esc(val)}" ${req} ${x.ro ? 'readonly' : ''} ${x.t === 'number' ? 'step="any" min="0"' : ''} ${x.t === 'password' ? 'autocomplete="new-password"' : ''}>`;
+  else inp = `<input name="${x.k}" type="${x.t === 'func' ? 'text' : (x.t || 'text')}" ${x.t === 'func' ? 'list="dlfunc" autocomplete="off"' : ''} value="${esc(val)}" ${req} ${x.ro ? 'readonly' : ''} ${x.t === 'number' ? 'step="any" min="0"' : ''} ${x.t === 'password' ? 'autocomplete="new-password"' : ''}>`;
   return `<label class="f ${x.w === 2 ? 'w2' : ''}"><span>${x.l}${x.r ? ' *' : ''}</span>${inp}</label>`;
 }
 function initSig(cv) {
@@ -107,8 +109,9 @@ function confirmBox(msg, fn) {
 }
 
 /* ===== Tabela paginada no servidor ===== */
-async function renderList(o) {
-  const r = await api(o.action, Object.assign({ size: o.size || 20, page: 1 }, o.p)); if (!r) return;
+async function renderList(o, pre) {   // pre = resultado já obtido (evita uma chamada ao servidor)
+  const r = pre || await api(o.action, Object.assign({ size: o.size || 20, page: 1 }, o.p)); if (!r) return;
+  if (r.funcionarios) { setFunc(r.funcionarios); delete o.p.comFunc; }
   o.rows = r.rows; const box = $(o.box);
   box.innerHTML = `<div class="tw"><table class="rs"><thead><tr>${o.cols.map(c => `<th>${c[0]}</th>`).join('')}${o.act ? '<th></th>' : ''}</tr></thead><tbody>
     ${r.rows.map((x, i) => `<tr>${o.cols.map(c => `<td data-l="${c[0]}">${c[1](x)}</td>`).join('')}${o.act ? `<td class="ac">${o.act(x, i)}</td>` : ''}</tr>`).join('') || '<tr><td colspan="99" class="empty">Nenhum resultado</td></tr>'}
@@ -118,8 +121,20 @@ async function renderList(o) {
     const g = e.target.closest('[data-pg]'); if (g) { o.p.page = +g.dataset.pg; renderList(o); return; }
     const a = e.target.closest('[data-a]'); if (a) o.on(a.dataset.a, o.rows[+a.dataset.i]);
   };
+  if (o.after) o.after(r);
 }
 const btn = (a, i, t, c) => `<button class="btn sm ${c || ''}" data-a="${a}" data-i="${i}">${t}</button>`;
+/* Funcionários da obra: lista única em cache (chega junto com a 1ª listagem); serve de sugestão ao emprestar ferramentas, entregar EPIs e retirar material */
+function setFunc(a) { S.func = a; $('#dlfunc').innerHTML = a.map(f => `<option value="${esc(f.nome)}" label="${esc([f.matricula, f.funcao].filter(Boolean).join(' · '))}"></option>`).join(''); }
+const autofill = f => { const n = $('[name=funcionario]', f); n.onchange = n.oninput = () => { const x = (S.func || []).find(z => z.nome === n.value);
+  if (x) { const m = $('[name=matricula]', f), u = $('[name=funcao]', f); if (m) m.value = x.matricula || ''; if (u) u.value = x.funcao || ''; } }; };
+const MQE = { ATIVA: ['ok', 'Ativa'], POR_VENCER: ['warn', 'Por vencer'], VENCIDA: ['err', 'Vencida'], DEVOLVIDA: ['', 'Devolvida'] };
+const diasTxt = d => d == null ? '' : d < 0 ? 'atrasada ' + (-d) + ' d' : d === 0 ? 'vence hoje' : 'em ' + d + ' d';
+function maqBanner(m) {
+  if (!m || !(m.vencidas + m.porVencer)) return '';
+  return `<div class="card alertbar" style="cursor:pointer;margin:14px 0" onclick="go('maq')"><h2>⏰ Máquinas alugadas: ${m.vencidas} vencida(s) · ${m.porVencer} por vencer</h2>
+    ${m.lista.map(x => `<p style="margin:6px 0;font-size:.9rem"><span class="bd ${MQE[x.estado][0]}">${MQE[x.estado][1]}</span> <b>${esc(x.equipamento)}</b> · ${esc(x.fornecedor)} · prev. ${esc(x.dataPrevista)} (${diasTxt(x.dias)})</p>`).join('')}</div>`;
+}
 
 /* ===== QR: etiquetas, pré-visualização, leitor ===== */
 const codeOf = it => it.sku || it.codigo;
@@ -190,7 +205,7 @@ function menu() {
 $('#menu').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { $('#side').classList.remove('open'); go(b.dataset.v); } };
 function go(v) { S.view = v; menu(); $('#view').innerHTML = '<p class="hint">Carregando…</p>'; V[v](); window.scrollTo(0, 0); }
 function start() {
-  $('#auth').hidden = true; $('#app').hidden = false; $('#tdate').textContent = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  $('#auth').hidden = true; $('#app').hidden = false; const dtx = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }); $('#tdate').textContent = dtx.charAt(0).toUpperCase() + dtx.slice(1);
   $('.gs').hidden = !can('estoque.ler'); go(S.user.debeCambiar ? 'perfil' : (can('estoque.ler') ? 'dash' : 'perfil'));
 }
 const gq = $('#gq'), gres = $('#gres');
@@ -212,19 +227,20 @@ V.dash = async () => {
   const r = await api('estoque.painel'); if (!r) return; const d = r, h = d.her, pct = h.total ? Math.round(h.EMPRESTADA / h.total * 100) : 0;
   const mx = Math.max(1, ...d.dias.map(x => Math.max(x.ent, x.sai))), mc = Math.max(1, ...d.cats.map(c => c.n));
   const hoje_ = d.dias[d.dias.length - 1];
-  $('#view').innerHTML = `<h1>Painel de Estoque</h1><p class="sub">Indicadores de materiais e ferramentas da obra</p>
+  $('#view').innerHTML = `<h1>Painel de Estoque</h1><p class="sub">Indicadores de materiais e ferramentas da obra</p>${maqBanner(d.maq)}
   <div class="kpis"><div class="kpi navy"><span>Itens em estoque</span><b>${d.totalMat}</b><small>${num(d.totalUn)} unidades somadas</small></div>
   <div class="kpi ok"><span>Ferramentas em uso</span><b>${h.EMPRESTADA} / ${h.total}</b><small>${h.EM_REPARO} em reparo · ${h.DISPONIVEL} disponíveis</small><div class="ring" style="--p:${pct}"><span>${pct}%</span></div></div>
   <div class="kpi err" style="cursor:pointer" onclick="go('alertas')"><span>Alertas de reposição</span><b>${d.totalBaixo}</b><small>itens no estoque mínimo ou abaixo</small></div>
   <div class="kpi gold"><span>Movimentação de hoje</span><b>↑${num(hoje_.ent)} ↓${num(hoje_.sai)}</b><small>entradas · saídas</small></div></div>
-  <div class="grid2"><div class="card"><h2>⚠️ Materiais com estoque mínimo</h2><div class="tw" style="box-shadow:none;margin-top:10px"><table class="rs"><thead><tr><th>SKU</th><th>Descrição</th><th>Estoque</th><th>Mínimo</th><th>Falta</th></tr></thead><tbody>
-    ${d.baixo.map(x => `<tr><td data-l="SKU">${esc(x.sku)}</td><td data-l="Descrição">${esc(x.descricao)}</td><td data-l="Estoque"><span class="bd err">${num(x.quantidade)} ${esc(x.unidade)}</span></td><td data-l="Mínimo">${num(x.minimo)}</td><td data-l="Falta">${num(x.falta)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Todo o estoque está acima do mínimo ✅</td></tr>'}</tbody></table></div>
-    ${d.totalBaixo > 30 ? `<p class="hint">Mostrando 30 de ${d.totalBaixo}. Veja todos em "Alertas de estoque".</p>` : ''}</div>
+  <div class="grid2"><div class="card"><h2>⚠️ Materiais com estoque mínimo</h2><div class="tw" style="box-shadow:none;margin-top:10px"><table class="rs"><thead><tr><th>SKU</th><th>Descrição</th><th>Estoque</th><th>Mínimo</th><th>Falta</th><th></th></tr></thead><tbody>
+    ${d.baixo.map(x => `<tr><td data-l="SKU">${esc(x.sku)}</td><td data-l="Descrição">${esc(x.descricao)}</td><td data-l="Estoque"><span class="bd err">${num(x.quantidade)} ${esc(x.unidade)}</span></td><td data-l="Mínimo">${num(x.minimo)}</td><td data-l="Falta">${num(x.falta)}</td><td class="ac">${can('estoque.escrever') ? `<button class="btn sm" data-ign="${x.id}" data-d="${esc(x.descricao)}">🚫 Não comprar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Todo o estoque está acima do mínimo ✅</td></tr>'}</tbody></table></div>
+    ${d.totalBaixo > 30 ? `<p class="hint">Mostrando 30 de ${d.totalBaixo}. Veja todos em "Alertas de estoque".</p>` : ''}${d.ign ? `<p class="hint">${d.ign} item(ns) marcados como "não comprar" (Alertas ▸ Ver ignorados).</p>` : ''}${d.epiBaixo ? `<p class="hint">🦺 ${d.epiBaixo} EPI(s) com estoque baixo (ver EPIs).</p>` : ''}</div>
   <div class="card"><h2>Estoque por categoria</h2>${d.cats.map(c => `<div class="prl"><span>${esc(c.cat)}</span><span>${c.n}${c.baixo ? ` · <b style="color:var(--err)">${c.baixo} baixo(s)</b>` : ''}</span></div><div class="prog"><i class="${c.baixo ? 'r' : ''}" style="width:${c.n / mc * 100}%"></i></div>`).join('') || '<p class="hint">Sem materiais.</p>'}</div></div>
   <div class="g3"><div class="card"><h2>Últimas movimentações</h2>${d.ultMat.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd ${x.tipo === 'SAIDA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span> ${num(x.quantidade)} · ${esc(x.descricao)}<br><small class="hint">${esc(String(x.data).slice(0, 16))} · ${esc(x.pessoal || x.destino)}</small></p>`).join('') || '<p class="hint">Sem movimentações.</p>'}</div>
   <div class="card"><h2>Movimentação · 7 dias</h2><div class="lg"><i class="i1"></i>Entradas<i class="i2"></i>Saídas</div><div class="bars">${d.dias.map(x => `<div><div class="p"><i class="i1" style="height:${x.ent / mx * 100}%" title="Entradas ${x.ent}"></i><i class="i2" style="height:${x.sai / mx * 100}%" title="Saídas ${x.sai}"></i></div>${x.d.slice(5)}</div>`).join('')}</div></div>
   <div class="card"><h2>🛠️ Ferramentas</h2>${d.ultFer.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd gold">${esc(x.acao)}</span> ${esc(x.descricao)}<br><small class="hint">${esc(String(x.data).slice(0, 16))} · ${esc(x.responsavel || x.oficina)}</small></p>`).join('') || '<p class="hint">Sem movimentações.</p>'}
   <h2 style="margin-top:14px">⏳ A vencer (30 dias)</h2>${d.venc.map(x => `<p style="margin:6px 0;font-size:.88rem">${esc(x.descricao)} <span class="bd warn">${esc(x.dataValidade)}</span></p>`).join('') || '<p class="hint">Nenhum vencimento próximo.</p>'}</div></div>`;
+  $$('[data-ign]').forEach(b => b.onclick = () => confirmBox('Remover "' + b.dataset.d + '" dos alertas (não será comprado)?', async () => { if (await api('estoque.alertaIgnorar', { id: b.dataset.ign, ignorar: true })) { toast('Removido dos alertas', 'ok'); V.dash(); } }));
 };
 
 /* ===== Materiais / Alertas ===== */
@@ -244,21 +260,23 @@ function matForm(title, vals, fn, ok) {
 }
 V.mat = async (opt) => {
   opt = opt || {}; await cats(); const ed = can('estoque.escrever'), pre = S.pre; S.pre = null;
-  const o = { action: 'estoque.matListar', box: '#lst', p: { q: pre ? pre.q : '', cat: '', sub: '', baixo: !!opt.baixo, page: 1 },
+  const o = { action: 'estoque.matListar', box: '#lst', p: { q: pre ? pre.q : '', cat: '', sub: '', baixo: !!opt.baixo, ignorados: false, page: 1 },
     cols: [['SKU', x => esc(x.sku)], ['Descrição', x => esc(x.descricao)], ['Categoria', x => esc(x.categoria) + (x.subcategoria ? `<br><small class="hint">${esc(x.subcategoria)}</small>` : '')],
-      ['Und', x => esc(x.unidade)], ['Estoque', x => `<span class="bd ${+x.minimo > 0 && +x.quantidade <= +x.minimo ? 'err' : 'ok'}">${num(x.quantidade)}</span>`], ['Mín.', x => num(x.minimo)],
+      ['Und', x => esc(x.unidade)], ['Estoque', x => +x.semAlerta === 1 ? `<span class="bd">${num(x.quantidade)}</span><br><small class="hint">não comprar</small>` : `<span class="bd ${+x.minimo > 0 && +x.quantidade <= +x.minimo ? 'err' : 'ok'}">${num(x.quantidade)}</span>`], ['Mín.', x => num(x.minimo)],
       ['Preço', x => money(x.preco)], ['Validade', x => esc(x.dataValidade || '—')]],
-    act: (x, i) => btn('qr', i, 'QR') + (ed ? btn('ed', i, '✏️') + btn('del', i, '🗑️', 'dng') : ''),
+    act: (x, i) => btn('qr', i, 'QR') + (ed ? (opt.baixo ? btn('ign', i, +x.semAlerta === 1 ? '↩ Voltar ao alerta' : '🚫 Não comprar') : '') + btn('ed', i, '✏️') + btn('del', i, '🗑️', 'dng') : ''),
     on: (a, x) => {
       if (a === 'qr') showQR(x, 'M');
+      if (a === 'ign') { const on = +x.semAlerta !== 1; confirmBox(on ? 'Remover "' + x.descricao + '" dos alertas (não será comprado)?' : 'Voltar a monitorar "' + x.descricao + '"?', async () => { if (await api('estoque.alertaIgnorar', { id: x.id, ignorar: on })) { toast(on ? 'Removido dos alertas' : 'Monitoramento reativado', 'ok'); renderList(o); } }); }
       if (a === 'ed') matForm('Editar material', x, async d => { d.id = x.id; const r = await api('estoque.matSalvar', d); if (r) { toast('Material atualizado', 'ok'); S.cats = null; await cats(); renderList(o); } return r; }, 'Salvar alterações');
       if (a === 'del') confirmBox('Excluir "' + x.descricao + '"?', async () => { if (await api('estoque.matExcluir', { id: x.id })) { toast('Material excluído', 'ok'); renderList(o); } }); } };
-  $('#view').innerHTML = `<h1>${opt.baixo ? 'Alertas de estoque mínimo' : 'Materiais'}</h1><p class="sub">${opt.baixo ? 'Materiais no estoque mínimo ou abaixo dele' : 'Cadastro, consulta e etiquetas QR'}</p>
+  $('#view').innerHTML = `<h1>${opt.baixo ? 'Alertas de estoque mínimo' : 'Materiais'}</h1><p class="sub">${opt.baixo ? 'Materiais no estoque mínimo ou abaixo dele. Use "Não comprar" para tirar da lista o que não será reposto.' : 'Cadastro, consulta e etiquetas QR'}</p>
   <div class="tb"><input type="search" id="q" placeholder="Buscar SKU, descrição, fornecedor ou NF…" value="${esc(o.p.q)}">
-  <select id="cat"><option value="">Todas as categorias</option>${S.cats.map(c => `<option>${esc(c.nome)}</option>`).join('')}</select><select id="sub"><option value="">Subcategoria</option></select>
+  <select id="cat"><option value="">Todas as categorias</option>${S.cats.map(c => `<option>${esc(c.nome)}</option>`).join('')}</select><select id="sub"><option value="">Subcategoria</option></select>${opt.baixo ? '<label class="chk"><input type="checkbox" id="ig">Ver ignorados (não comprar)</label>' : ''}
   <span class="sp"></span><button class="btn" id="pl">🖨️ Etiquetas (página)</button>${ed ? '<button class="btn" id="ns">+ Subcategoria</button><button class="btn gold" id="nw">+ Novo material</button>' : ''}</div><div id="lst"></div>`;
   $('#q').oninput = debounce(e => { o.p.q = e.target.value; o.p.page = 1; renderList(o); });
   $('#cat').onchange = e => { o.p.cat = e.target.value; o.p.sub = ''; o.p.page = 1; $('#sub').innerHTML = '<option value="">Subcategoria</option>' + subsOf(e.target.value).map(n => `<option>${esc(n)}</option>`).join(''); renderList(o); };
+  if (opt.baixo) $('#ig').onchange = e => { o.p.ignorados = e.target.checked; o.p.page = 1; renderList(o); };
   $('#sub').onchange = e => { o.p.sub = e.target.value; o.p.page = 1; renderList(o); };
   $('#pl').onclick = () => o.rows && o.rows.length && labels(o.rows, 'M');
   if (ed) {
@@ -279,7 +297,7 @@ V.mov = () => {
     <button class="btn pri" id="add">Adicionar</button><button class="btn gold" id="cam">📷 Escanear</button></div><div id="last"></div><div id="cart"></div></div>
   <div class="card"><h2>2 · Dados da movimentação</h2><div class="fg" style="margin-top:10px">
     <label class="f w2"><span>Tipo</span><select id="tp"><option value="SAIDA">Saída (retirada)</option><option value="ENTRADA">Entrada (reposição)</option></select></label>
-    <label class="f"><span>Destino *</span><input id="dst" placeholder="Ex.: Torre A · 3º andar"></label><label class="f"><span>Retirado por *</span><input id="per"></label></div>
+    <label class="f"><span>Destino *</span><input id="dst" placeholder="Ex.: Torre A · 3º andar"></label><label class="f"><span>Retirado por *</span><input id="per" list="dlfunc" autocomplete="off"></label></div>
     <button class="btn gold full" id="reg">✔ Registrar movimentação</button></div></div>` : ''}
   <h2 style="margin:22px 0 8px">Histórico recente</h2><div id="hist"></div>`;
   const draw = () => { $('#cart').innerHTML = cart.length ? `<table><tbody>${cart.map((c, i) => `<tr><td><b>${esc(c.sku)}</b><br><small class="hint">${esc(c.descricao)}</small></td>
@@ -289,7 +307,7 @@ V.mov = () => {
     const e = cart.find(c => c.id === m.id); if (e) e.quantidade++; else cart.push({ id: m.id, sku: m.sku, descricao: m.descricao, unidade: m.unidade, stock: m.quantidade, quantidade: 1 });
     $('#last').innerHTML = `<div class="lastscan"><b>${esc(m.sku)}</b> — ${esc(m.descricao)}<br><small>Estoque atual: ${num(m.quantidade)} ${esc(m.unidade)}</small></div>`;
     $('#cod').value = ''; draw(); $('#cod').focus(); };
-  const H = { action: 'estoque.movListar', box: '#hist', p: { page: 1 }, cols: [['Data', x => esc(String(x.data).slice(0, 16))], ['SKU', x => esc(x.sku)], ['Descrição', x => esc(x.descricao)],
+  const H = { action: 'estoque.movListar', box: '#hist', p: { page: 1, comFunc: !S.func }, cols: [['Data', x => esc(String(x.data).slice(0, 16))], ['SKU', x => esc(x.sku)], ['Descrição', x => esc(x.descricao)],
     ['Tipo', x => `<span class="bd ${x.tipo === 'SAIDA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span>`], ['Qtd.', x => num(x.quantidade)],
     ['Destino', x => esc(x.destino)], ['Retirado por', x => esc(x.pessoal)], ['Usuário', x => esc(x.usuario)]] };
   if (mv) {
@@ -308,7 +326,7 @@ V.mov = () => {
 const HF = [{ k: 'codigo', l: 'Nº de controle interno (automático se vazio)' }, { k: 'descricao', l: 'Descrição', r: 1, w: 2 }, { k: 'serie', l: 'Número de série' }, { k: 'modelo', l: 'Modelo' }];
 V.fer = () => {
   const ed = can('estoque.escrever'), mvp = can('estoque.movimentar'), pre = S.pre; S.pre = null;
-  const o = { action: 'estoque.ferListar', box: '#lst', p: { q: pre ? pre.q : '', estado: '', page: 1 },
+  const o = { action: 'estoque.ferListar', box: '#lst', p: { q: pre ? pre.q : '', estado: '', page: 1, comFunc: !S.func },
     cols: [['Controle', x => esc(x.codigo)], ['Descrição', x => esc(x.descricao)], ['Série', x => esc(x.serie)], ['Modelo', x => esc(x.modelo)],
       ['Estado', x => { const e = EST[x.estado] || ['', x.estado]; return `<span class="bd ${e[0]}">${e[1]}</span>`; }],
       ['Detalhe', x => x.estado === 'EMPRESTADA' ? '👷 ' + esc(x.responsavel) : x.estado === 'EM_REPARO' ? esc(x.oficina) + ' · OS ' + esc(x.ordemServico) : '—']],
@@ -318,7 +336,7 @@ V.fer = () => {
       if (a === 'ed') openForm('Editar ferramenta', HF, x, async d => { d.id = x.id; const r = await api('estoque.ferSalvar', d); if (r) { toast('Ferramenta atualizada', 'ok'); renderList(o); } return r; }, 'Salvar alterações');
       if (a === 'del') confirmBox('Excluir "' + x.descricao + '"?', async () => { if (await api('estoque.ferExcluir', { id: x.id })) { toast('Ferramenta excluída', 'ok'); renderList(o); } }); } };
   const step = (x, acao) => {
-    const F = { EMPRESTAR: [{ k: 'responsavel', l: 'Funcionário que recebe a ferramenta', r: 1, w: 2 }],
+    const F = { EMPRESTAR: [{ k: 'responsavel', l: 'Funcionário que recebe a ferramenta', r: 1, w: 2, t: 'func' }],
       DEVOLVER: [{ k: 'assinatura', t: 'sig', l: 'Assinatura digital de ' + (x.responsavel || 'quem devolve') + ' (devolução)' }],
       REPARO: [{ k: 'oficina', l: 'Oficina / assistência técnica', r: 1 }, { k: 'ordemServico', l: 'Nº da ordem de serviço', r: 1 }] }[acao];
     const send = async d => { d.id = x.id; d.acao = acao; const r = await api('estoque.ferMover', d); if (r) { toast('Estado: ' + (EST[r.estado] || ['', r.estado])[1], 'ok'); renderList(o); } return r; };
@@ -342,6 +360,149 @@ V.fer = () => {
   $('#sc').onclick = () => scan(async t => { const r = await api('estoque.ferCodigo', { codigo: t }); if (r) mvp ? mover(r.ferramenta) : showQR(r.ferramenta, 'F'); });
   if (ed) $('#nw').onclick = () => openForm('Nova ferramenta', HF, {}, async d => { const r = await api('estoque.ferSalvar', d);
     if (r) { toast('Ferramenta cadastrada: ' + r.codigo, 'ok'); renderList(o); setTimeout(() => showQR({ codigo: r.codigo, descricao: d.descricao }, 'F'), 0); } return r; }, 'Registrar ferramenta');
+  renderList(o);
+};
+
+/* ===== EPIs: compra (entrada), estoque e entrega a funcionários ===== */
+V.epi = () => {
+  const ed = can('estoque.escrever'), mvp = can('estoque.movimentar'), UE = ['PAR', 'UN', 'CX', 'KIT', 'PÇ'];
+  const valB = v => { if (!v) return '—'; const d = new Date(v + 'T00:00:00'), n = Date.now(); return `<span class="bd ${d < n ? 'err' : d - n < 30 * 864e5 ? 'warn' : ''}">${esc(v)}${d < n ? ' · vencido' : ''}</span>`; };
+  const EF = [{ k: 'codigo', l: 'Código (automático se vazio)' }, { k: 'descricao', l: 'EPI (ex.: Capacete, Luva, Bota)', r: 1, w: 2 }, { k: 'tamanho', l: 'Tamanho / numeração' }, { k: 'ca', l: 'Nº do CA' },
+    { k: 'unidade', l: 'Unidade', t: 'select', o: UE, r: 1 }, { k: 'quantidade', l: 'Quantidade comprada / em estoque', t: 'number', r: 1 }, { k: 'minimo', l: 'Estoque mínimo', t: 'number' },
+    { k: 'validade', l: 'Validade', t: 'date' }, { k: 'fornecedor', l: 'Fornecedor' }, { k: 'notaFiscal', l: 'Nº da nota fiscal' }];
+  const epiQ = x => ({ codigo: x.codigo, descricao: x.descricao + (x.tamanho ? ' · ' + x.tamanho : '') });
+  const both = async () => { const r = await api('estoque.epiInicial', { lp: o.p, hp: H.p }); if (!r) return;   // lista + histórico + kits + funcionários em 1 chamada
+    renderList(o, r.lista); renderList(H, r.hist); S.kits = r.kits; drawKits(); setFunc(r.funcionarios); };
+  const entregar = x => openForm('Entregar: ' + esc(x.descricao) + (x.tamanho ? ' · ' + esc(x.tamanho) : ''), [{ k: 'funcionario', l: 'Funcionário que recebe', r: 1, w: 2, t: 'func' }, { k: 'matricula', l: 'Matrícula / documento' }, { k: 'funcao', l: 'Função' },
+    { k: 'quantidade', l: 'Quantidade (disponível: ' + num(x.quantidade) + ' ' + esc(x.unidade) + ')', t: 'number', r: 1 }, { k: 'assinatura', t: 'sig', l: 'Assinatura digital do funcionário (opcional)' }], { quantidade: 1 },
+    async d => { const r = await api('estoque.epiMovimentar', { tipo: 'ENTREGA', itens: [{ id: x.id, quantidade: d.quantidade }], funcionario: d.funcionario, matricula: d.matricula, funcao: d.funcao, assinatura: d.assinatura });
+      if (r) { toast('Entrega registrada: estoque descontado', 'ok'); both(); } return r; }, 'Registrar entrega', autofill);
+  const o = { action: 'estoque.epiListar', box: '#lst', p: { q: '', baixo: false, page: 1 },
+    cols: [['Código', x => esc(x.codigo)], ['EPI', x => esc(x.descricao) + (x.tamanho ? ` <small class="hint">· ${esc(x.tamanho)}</small>` : '')], ['CA', x => esc(x.ca || '—')],
+      ['Estoque', x => `<span class="bd ${+x.minimo > 0 && +x.quantidade <= +x.minimo ? 'err' : 'ok'}">${num(x.quantidade)} ${esc(x.unidade)}</span>`], ['Mín.', x => num(x.minimo)], ['Validade', x => valB(x.validade)]],
+    act: (x, i) => btn('qr', i, 'QR') + (mvp ? btn('out', i, '🤝 Entregar', 'gold') + btn('in', i, '📥 Entrada') : '') + (ed ? btn('ed', i, '✏️') + btn('del', i, '🗑️', 'dng') : ''),
+    on: (a, x) => {
+      if (a === 'qr') showQR(epiQ(x), 'E');
+      if (a === 'out') entregar(x);
+      if (a === 'in') openForm('Entrada (compra): ' + esc(x.descricao), [{ k: 'quantidade', l: 'Quantidade comprada', t: 'number', r: 1 }, { k: 'notaFiscal', l: 'Nº da nota fiscal' }, { k: 'fornecedor', l: 'Fornecedor' },
+        { k: 'validade', l: 'Validade do lote (opcional · atualiza o EPI)', t: 'date' }], {}, async d => { const r = await api('estoque.epiMovimentar', { tipo: 'ENTRADA', itens: [{ id: x.id, quantidade: d.quantidade }], notaFiscal: d.notaFiscal, fornecedor: d.fornecedor, validade: d.validade });
+        if (r) { toast('Entrada registrada', 'ok'); both(); } return r; }, 'Registrar entrada');
+      if (a === 'ed') openForm('Editar EPI', EF, x, async d => { d.id = x.id; const r = await api('estoque.epiSalvar', d); if (r) { toast('EPI atualizado', 'ok'); both(); } return r; }, 'Salvar alterações');
+      if (a === 'del') confirmBox('Excluir "' + x.descricao + '"?', async () => { if (await api('estoque.epiExcluir', { id: x.id })) { toast('EPI excluído', 'ok'); both(); } }); } };
+  const H = { action: 'estoque.epiHistorico', box: '#hist', p: { page: 1, funcionario: '', tipo: '' },
+    cols: [['Data', x => esc(String(x.data).slice(0, 16))], ['EPI', x => esc(x.descricao) + (x.tamanho ? ` <small class="hint">· ${esc(x.tamanho)}</small>` : '')],
+      ['Tipo', x => `<span class="bd ${x.tipo === 'ENTREGA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span>`], ['Qtd.', x => num(x.quantidade)],
+      ['Funcionário', x => x.funcionario ? esc(x.funcionario) + (x.matricula || x.funcao ? `<br><small class="hint">${esc([x.matricula, x.funcao].filter(Boolean).join(' · '))}</small>` : '') : '—'],
+      ['Obs.', x => esc(x.obs || '')], ['Assin.', x => x.assinado ? '✍️' : '']] };
+
+  /* --- Kits (ex.: Kit Inicial): vários EPIs entregues de uma vez --- */
+  function drawKits() {
+    const kits = S.kits || [];
+    $('#kits').innerHTML = kits.map((k, i) => `<div class="card"><div class="mh"><h2>🎒 ${esc(k.nome)}</h2><div>${mvp ? `<button class="btn sm gold" data-ka="out" data-i="${i}">🤝 Entregar kit</button>` : ''}${ed ? ` <button class="btn sm" data-ka="ed" data-i="${i}">✏️</button> <button class="btn sm dng" data-ka="del" data-i="${i}">🗑️</button>` : ''}</div></div>
+      ${k.itens.map(it => `<p style="margin:4px 0;font-size:.88rem">${num(it.quantidade)} × ${esc(it.descricao)}${it.tamanho ? ' · ' + esc(it.tamanho) : ''} <span class="bd ${it.estoque >= it.quantidade ? 'ok' : 'err'}">estoque ${num(it.estoque)}</span></p>`).join('')}</div>`).join('')
+      || '<p class="hint">Nenhum kit cadastrado. Crie o "Kit Inicial" com os EPIs entregues na admissão.</p>';
+  }
+  async function kitEditor(kit) {
+    const r = await api('estoque.epiOpcoes'); if (!r) return; const ops = r.epis; const nm = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    let nome = kit ? kit.nome : 'Kit Inicial', itens = kit ? kit.itens.map(i => ({ epiId: i.epiId, quantidade: i.quantidade })) : [];
+    if (!kit) { [['capacete', 1], ['oculos', 1], ['luva', 2], ['botina|bota', 1], ['auricular', 1], ['colete', 1]].forEach(s => { const re = new RegExp(s[0]), o2 = ops.find(x => re.test(nm(x.nome))); if (o2) itens.push({ epiId: o2.id, quantidade: s[1] }); }); }
+    if (!itens.length) itens = [{ epiId: '', quantidade: 1 }];
+    const m = $('#modal'), draw = () => {
+      m.innerHTML = `<div class="mb"><form class="card mc"><div class="mh"><h2>${kit ? 'Editar kit' : 'Novo kit'}</h2><button type="button" class="x" data-x>×</button></div>
+      <div class="fg"><label class="f w2"><span>Nome do kit *</span><input id="kn" required value="${esc(nome)}"></label>
+      <div class="f w2"><span>EPIs do kit</span>${itens.map((it, i) => `<div class="krow"><select data-k="e" data-i="${i}"><option value=""></option>${ops.map(o2 => `<option value="${esc(o2.id)}" ${o2.id === it.epiId ? 'selected' : ''}>${esc(o2.nome)}</option>`).join('')}</select>
+        <input type="number" min="0" step="any" value="${it.quantidade}" data-k="q" data-i="${i}"><button type="button" class="btn sm dng" data-del="${i}">✕</button></div>`).join('')}
+        <button type="button" class="btn sm" id="kadd">+ Adicionar EPI</button>${!kit ? '<span class="hint">Sugestão inicial montada com os EPIs cadastrados; ajuste conforme a função.</span>' : ''}</div></div>
+      <div class="mf"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn pri">✔ Salvar kit</button></div></form></div>`;
+      const f = $('form', m);
+      $('#kn').oninput = e => { nome = e.target.value; };
+      f.oninput = f.onchange = e => { const t = e.target; if (t.dataset.k === 'e') itens[+t.dataset.i].epiId = t.value; if (t.dataset.k === 'q') itens[+t.dataset.i].quantidade = parseFloat(t.value) || 0; };
+      f.onclick = e => { if (e.target.id === 'kadd') { itens.push({ epiId: '', quantidade: 1 }); draw(); } const d = e.target.closest('[data-del]'); if (d) { itens.splice(+d.dataset.del, 1); if (!itens.length) itens.push({ epiId: '', quantidade: 1 }); draw(); } };
+      f.onsubmit = async e => { e.preventDefault(); const x = await api('estoque.kitSalvar', { id: kit && kit.id, nome, itens: itens.filter(i => i.epiId && +i.quantidade > 0) });
+        if (x) { closeModal(); toast('Kit salvo', 'ok'); S.kits = x.kits; drawKits(); } };
+    };
+    m.hidden = false; draw();
+  }
+  $('#view').innerHTML = `<h1>EPIs</h1><p class="sub">Compras (entradas), estoque, QR e entrega a funcionários da obra. A entrega desconta o estoque.</p>
+  <div class="tb"><input type="search" id="q" placeholder="Buscar EPI, código, tamanho ou CA…"><label class="chk"><input type="checkbox" id="bj">Estoque baixo</label><button class="btn" id="sc">📷 Escanear</button><span class="sp"></span>
+  <button class="btn" id="pl">🖨️ Etiquetas (página)</button>${ed ? '<button class="btn gold" id="nw">+ Novo EPI (compra)</button>' : ''}</div><div id="lst"></div>
+  <h2 style="margin:22px 0 8px">Kits de EPIs</h2><div class="tb"><span class="hint">Entregue vários EPIs de uma vez, por exemplo o kit da admissão.</span><span class="sp"></span>${ed ? '<button class="btn gold" id="nk">+ Novo kit</button>' : ''}</div><div id="kits" class="kits"></div>
+  <h2 style="margin:22px 0 8px">Entradas e entregas</h2>
+  <div class="tb"><input type="search" id="hf" placeholder="Filtrar por funcionário ou matrícula…"><select id="ht"><option value="">Todos os movimentos</option><option value="ENTREGA">Entregas</option><option value="ENTRADA">Entradas</option></select>
+  <button class="btn" id="pf">🖨️ Ficha do funcionário</button></div><div id="hist"></div>`;
+  $('#q').oninput = debounce(e => { o.p.q = e.target.value; o.p.page = 1; renderList(o); });
+  $('#bj').onchange = e => { o.p.baixo = e.target.checked; o.p.page = 1; renderList(o); };
+  $('#pl').onclick = () => o.rows && o.rows.length && labels(o.rows.map(epiQ), 'E');
+  $('#sc').onclick = () => scan(async t => { const r = await api('estoque.epiCodigo', { codigo: t }); if (r) mvp ? entregar(r.epi) : showQR(epiQ(r.epi), 'E'); });
+  $('#hf').oninput = debounce(e => { H.p.funcionario = e.target.value; H.p.page = 1; renderList(H); });
+  $('#ht').onchange = e => { H.p.tipo = e.target.value; H.p.page = 1; renderList(H); };
+  $('#kits').onclick = e => { const b = e.target.closest('[data-ka]'); if (!b) return; const k = S.kits[+b.dataset.i];
+    if (b.dataset.ka === 'ed') return kitEditor(k);
+    if (b.dataset.ka === 'del') return confirmBox('Excluir o kit "' + k.nome + '"?', async () => { const x = await api('estoque.kitExcluir', { id: k.id }); if (x) { toast('Kit excluído', 'ok'); S.kits = x.kits; drawKits(); } });
+    openForm('Entregar kit: ' + esc(k.nome), [{ k: '_n', t: 'note', h: k.itens.map(i => num(i.quantidade) + ' × ' + esc(i.descricao) + (i.tamanho ? ' · ' + esc(i.tamanho) : '') + (i.estoque < i.quantidade ? ' ⚠️ <b>estoque insuficiente</b>' : '')).join('<br>') },
+      { k: 'funcionario', l: 'Funcionário que recebe', r: 1, w: 2, t: 'func' }, { k: 'matricula', l: 'Matrícula / documento' }, { k: 'funcao', l: 'Função' }, { k: 'assinatura', t: 'sig', l: 'Assinatura digital do funcionário (opcional)' }], {},
+      async d => { const r = await api('estoque.kitEntregar', { kitId: k.id, funcionario: d.funcionario, matricula: d.matricula, funcao: d.funcao, assinatura: d.assinatura });
+        if (r) { toast('Kit entregue (' + r.registrados + ' itens): estoque descontado', 'ok'); both(); } return r; }, 'Entregar kit', autofill); };
+  $('#pf').onclick = async () => { const f = $('#hf').value.trim(); if (!f) return toast('Digite o nome ou a matrícula do funcionário', 'err');
+    const r = await api('estoque.epiHistorico', { funcionario: f, tipo: 'ENTREGA', size: 100, page: 1 }); if (!r) return;
+    const rows = r.rows.slice().reverse().map(x => `<tr><td>${esc(String(x.data).slice(0, 16))}</td><td>${esc(x.descricao)}</td><td>${esc(x.tamanho)}</td><td>${esc(x.ca)}</td><td>${num(x.quantidade)}</td><td>${x.assinado ? 'Assinada' : ''}</td></tr>`).join('');
+    printHTML('Ficha de entrega de EPIs — ' + f, `<div class="tw"><table><thead><tr><th>Data</th><th>EPI</th><th>Tam.</th><th>CA</th><th>Qtd.</th><th>Assinatura digital</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Sem entregas</td></tr>'}</tbody></table></div>
+      <p style="margin-top:40px;font-size:12px">Declaro ter recebido os EPIs acima e estar ciente da obrigação de utilizá-los corretamente.</p><p style="margin-top:40px">______________________________<br>Assinatura do funcionário</p>`); };
+  if (ed) { $('#nw').onclick = () => openForm('Novo EPI (compra)', EF, { unidade: 'PAR', quantidade: 0 }, async d => { const r = await api('estoque.epiSalvar', d); if (r) { toast('EPI cadastrado: ' + r.codigo, 'ok'); both(); setTimeout(() => showQR(epiQ({ codigo: r.codigo, descricao: d.descricao, tamanho: d.tamanho }), 'E'), 0); } return r; }, 'Registrar EPI');
+    $('#nk').onclick = () => kitEditor(null); }
+  both();
+};
+
+/* ===== Máquinas alugadas ===== */
+V.maq = () => {
+  const ed = can('estoque.escrever');
+  const MF2 = x => [{ k: '_n', t: 'note', h: 'O ID é gerado automaticamente. <b>Por vencer</b> e <b>Vencida</b> são calculados pela data de devolução prevista; marque <b>Devolvida</b> (ou preencha a devolução real) ao devolver.' }]
+    .concat(x ? [{ k: 'idv', l: 'ID do registro', ro: 1, w: 2 }] : [], [{ k: 'equipamento', l: 'Equipamento / máquina', r: 1, w: 2 }, { k: 'fornecedor', l: 'Fornecedor (locadora)', r: 1, w: 2 },
+      { k: 'dataEntrada', l: 'Data de entrada', t: 'date', r: 1 }, { k: 'dataPrevista', l: 'Devolução prevista', t: 'date', r: 1 }, { k: 'dataDevolucao', l: 'Devolução real', t: 'date' },
+      { k: 'estado', l: 'Estado', t: 'select', o: Object.keys(MQE).map(k => [k, MQE[k][1]]) }, { k: 'emails', l: 'E-mails para alerta (opcional, separados por vírgula)', w: 2 }, { k: 'obs', l: 'Observações', w: 2 }]);
+  const o = { action: 'estoque.maqListar', box: '#lst', p: { q: '', estado: '', page: 1 },
+    cols: [['ID', x => `<b>${esc(x.id)}</b>`], ['Equipamento', x => esc(x.equipamento)], ['Fornecedor', x => esc(x.fornecedor)], ['Entrada', x => esc(x.dataEntrada)],
+      ['Dev. prevista', x => esc(x.dataPrevista) + (x.estadoEfetivo !== 'DEVOLVIDA' ? `<br><small class="hint">${diasTxt(x.dias)}</small>` : '')], ['Dev. real', x => esc(x.dataDevolucao || '—')],
+      ['Estado', x => `<span class="bd ${MQE[x.estadoEfetivo][0]}">${MQE[x.estadoEfetivo][1]}</span>`]],
+    act: (x, i) => ed ? (x.estadoEfetivo !== 'DEVOLVIDA' ? btn('dev', i, '↩ Devolver', 'gold') : '') + btn('ed', i, '✏️') + btn('del', i, '🗑️', 'dng') : '',
+    after: r => { const s = r.resumo; $('#res').innerHTML = ['VENCIDA', 'POR_VENCER', 'ATIVA', 'DEVOLVIDA'].map(k => `<button class="btn sm" data-st="${k}"><span class="bd ${MQE[k][0]}">${s[k]}</span> ${MQE[k][1]}</button>`).join(' '); },
+    on: (a, x) => {
+      if (a === 'dev') openForm('Registrar devolução: ' + esc(x.equipamento), [{ k: 'dataDevolucao', l: 'Data da devolução', t: 'date', r: 1 }], { dataDevolucao: hoje() },
+        async d => { const r = await api('estoque.maqDevolver', { id: x.id, dataDevolucao: d.dataDevolucao }); if (r) { toast('Devolução registrada', 'ok'); renderList(o); } return r; }, 'Registrar devolução');
+      if (a === 'ed') openForm('Editar máquina alugada', MF2(true), Object.assign({ idv: x.id }, x, { estado: x.estadoEfetivo }), async d => { d.id = x.id; const r = await api('estoque.maqSalvar', d); if (r) { toast('Registro atualizado', 'ok'); renderList(o); } return r; }, 'Salvar alterações');
+      if (a === 'del') confirmBox('Excluir o registro de "' + x.equipamento + '"?', async () => { if (await api('estoque.maqExcluir', { id: x.id })) { toast('Registro excluído', 'ok'); renderList(o); } }); } };
+  $('#view').innerHTML = `<h1>Máquinas alugadas</h1><p class="sub">Controle de locações: prazos, devolução e alertas para o setor de compras.</p>
+  <div class="chips" id="res"></div>
+  <div class="tb"><input type="search" id="q" placeholder="Buscar ID, equipamento ou fornecedor…"><select id="es"><option value="">Todos os estados</option>${Object.keys(MQE).map(k => `<option value="${k}">${MQE[k][1]}</option>`).join('')}</select><span class="sp"></span>
+  ${ed ? '<button class="btn" id="al">📧 Enviar alerta agora</button><button class="btn gold" id="nw">+ Nova máquina</button>' : ''}</div><div id="lst"></div>`;
+  $('#q').oninput = debounce(e => { o.p.q = e.target.value; o.p.page = 1; renderList(o); });
+  $('#es').onchange = e => { o.p.estado = e.target.value; o.p.page = 1; renderList(o); };
+  $('#res').onclick = e => { const b = e.target.closest('[data-st]'); if (!b) return; $('#es').value = o.p.estado = b.dataset.st; o.p.page = 1; renderList(o); };
+  if (ed) {
+    $('#nw').onclick = () => openForm('Nova máquina alugada', MF2(false), { estado: 'ATIVA', dataEntrada: hoje() }, async d => { const r = await api('estoque.maqSalvar', d); if (r) { toast('Registrada: ' + r.id, 'ok'); renderList(o); } return r; }, 'Registrar máquina');
+    $('#al').onclick = async () => { const r = await api('estoque.maqAlertar'); if (r) toast(r.enviados ? 'Alerta enviado a ' + r.enviados + ' destinatário(s)' : 'Nenhuma máquina vencida ou por vencer', 'ok'); };
+  }
+  renderList(o);
+};
+
+/* ===== Funcionários da obra ===== */
+V.func = () => {
+  const mv = can('estoque.movimentar'), ed = can('estoque.escrever');
+  const FF = [{ k: 'nome', l: 'Nome completo', r: 1, w: 2 }, { k: 'matricula', l: 'Matrícula / documento' }, { k: 'funcao', l: 'Função' }, { k: 'equipe', l: 'Empresa / equipe', w: 2 }, { k: 'telefone', l: 'Telefone' }];
+  const o = { action: 'estoque.funListar', box: '#lst', p: { q: '', page: 1 },
+    cols: [['Nome', x => `<b>${esc(x.nome)}</b>`], ['Matrícula', x => esc(x.matricula || '—')], ['Função', x => esc(x.funcao || '—')], ['Empresa / equipe', x => esc(x.equipe || '—')], ['Telefone', x => esc(x.telefone || '—')]],
+    act: (x, i) => (mv ? btn('ed', i, '✏️') : '') + (ed ? btn('del', i, '🗑️', 'dng') : ''),
+    on: (a, x) => {
+      if (a === 'ed') openForm('Editar funcionário', FF, x, async d => { d.id = x.id; const r = await api('estoque.funSalvar', d); if (r) { setFunc(r.funcionarios); toast('Funcionário atualizado', 'ok'); renderList(o); } return r; }, 'Salvar alterações');
+      if (a === 'del') confirmBox('Excluir "' + x.nome + '"?', async () => { const r = await api('estoque.funExcluir', { id: x.id }); if (r) { setFunc(r.funcionarios); toast('Funcionário excluído', 'ok'); renderList(o); } }); } };
+  $('#view').innerHTML = `<h1>Funcionários</h1><p class="sub">Cadastro de todos os funcionários da obra. Eles aparecem como sugestão ao emprestar ferramentas, entregar EPIs e retirar materiais.</p>
+  <div class="tb"><input type="search" id="q" placeholder="Buscar nome, matrícula, função ou equipe…"><span class="sp"></span>${mv ? '<button class="btn" id="lt">📋 Cadastrar em lote</button><button class="btn gold" id="nw">+ Novo funcionário</button>' : ''}</div><div id="lst"></div>`;
+  $('#q').oninput = debounce(e => { o.p.q = e.target.value; o.p.page = 1; renderList(o); });
+  if (mv) {
+    $('#nw').onclick = () => openForm('Novo funcionário', FF, {}, async d => { const r = await api('estoque.funSalvar', d); if (r) { setFunc(r.funcionarios); toast('Funcionário cadastrado', 'ok'); renderList(o); } return r; }, 'Registrar funcionário');
+    $('#lt').onclick = () => openForm('Cadastrar funcionários em lote', [{ k: 'texto', t: 'textarea', r: 1, w: 2, l: 'Uma linha por funcionário: nome;matrícula;função;empresa (pode colar do Excel)', ph: 'João Silva;101;Pedreiro;Empreiteira A\nMaria Souza;102;Eletricista;Empreiteira B' }], {},
+      async d => { const r = await api('estoque.funLote', d); if (r) { setFunc(r.funcionarios); toast(r.criados + ' cadastrado(s)' + (r.ignorados ? ', ' + r.ignorados + ' ignorado(s) (sem nome ou matrícula repetida)' : ''), 'ok'); renderList(o); } return r; }, 'Cadastrar');
+  }
   renderList(o);
 };
 
