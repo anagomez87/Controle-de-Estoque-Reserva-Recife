@@ -22,11 +22,11 @@
     <main id="view"></main>
   </div>
 </div>
-<datalist id="dlfunc"></datalist><div id="modal" hidden></div><div id="toast"></div><div id="print"></div>
+<datalist id="dlfunc"></datalist><datalist id="dlsub"></datalist><div id="modal" hidden></div><div id="toast"></div><div id="print"></div>
 
 <script>
 /* ===== CONFIGURAÇÃO: cole aqui a URL da implantação do Apps Script (termina em /exec) ===== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbx5gVCzhE-abQFeNPBts0aR78iH4xnv9eowAPAbalBioT2XWTbMWPuP4hMUlm0JQMs/exec';
+const API_URL = 'COLE_AQUI_A_URL_DO_APPS_SCRIPT/exec';
 
 /* ===== Utilitários ===== */
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -38,7 +38,7 @@ const hoje = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).t
 const debounce = (f, ms = 350) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
 const URL_QR = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
 const URL_SCAN = 'https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js';
-const UN = ['UN','PÇ','CX','KG','L','M','M²','M³','ML','GL','PCT','RL','SC','BD','PCT'];
+const UN = ['UN','PÇ','CX','KG','L','M','M²','M³','ML','GL','PCT','RL','SC','BD','PT'];
 const EST = { DISPONIVEL: ['ok', 'Disponível'], EMPRESTADA: ['gold', 'Emprestada'], EM_REPARO: ['err', 'Em reparo'] };
 const MENU = [['dash','📊','Dashboard','estoque.ler'],['mat','🧱','Materiais','estoque.ler'],['alertas','🔔','Alertas de estoque','estoque.ler'],
   ['mov','🔁','Movimentações','estoque.ler'],['fer','🛠️','Ferramentas','estoque.ler'],['maq','🚜','Máquinas alugadas','estoque.ler'],['epi','🦺','EPIs','estoque.ler'],['func','👷','Funcionários','estoque.ler'],['rel','🖨️','Relatórios','estoque.ler'],
@@ -79,7 +79,7 @@ function fld(x, v) {
   else if (x.t === 'checks') return `<div class="f w2"><span>${x.l}</span><div class="chks">${x.o.map(o => `<label class="chk"><input type="checkbox" name="${x.k}" value="${esc(o)}" ${(v || []).includes(o) ? 'checked' : ''}>${esc(o)}</label>`).join('')}</div></div>`;
   else if (x.t === 'note') return `<div class="f w2"><div class="lastscan">${x.h}</div></div>`;
   else if (x.t === 'sig') return `<div class="f w2"><span>${x.l}</span><canvas class="sig" width="480" height="160"></canvas><button type="button" class="btn sm" data-clr>Limpar assinatura</button></div>`;
-  else inp = `<input name="${x.k}" type="${x.t === 'func' ? 'text' : (x.t || 'text')}" ${x.t === 'func' ? 'list="dlfunc" autocomplete="off"' : ''} value="${esc(val)}" ${req} ${x.ro ? 'readonly' : ''} ${x.t === 'number' ? 'step="any" min="0"' : ''} ${x.t === 'password' ? 'autocomplete="new-password"' : ''}>`;
+  else inp = `<input name="${x.k}" type="${x.t === 'func' || x.t === 'sub' ? 'text' : (x.t || 'text')}" ${x.t === 'func' ? 'list="dlfunc" autocomplete="off"' : x.t === 'sub' ? 'list="dlsub" autocomplete="off"' : ''} value="${esc(val)}" ${req} ${x.ro ? 'readonly' : ''} ${x.t === 'number' ? 'step="any" min="0"' : ''} ${x.t === 'password' ? 'autocomplete="new-password"' : ''}>`;
   return `<label class="f ${x.w === 2 ? 'w2' : ''}"><span>${x.l}${x.r ? ' *' : ''}</span>${inp}</label>`;
 }
 function initSig(cv) {
@@ -126,9 +126,8 @@ async function renderList(o, pre) {   // pre = resultado já obtido (evita uma c
 }
 const btn = (a, i, t, c) => `<button class="btn sm ${c || ''}" data-a="${a}" data-i="${i}">${t}</button>`;
 /* Funcionários da obra: lista única em cache (chega junto com a 1ª listagem); serve de sugestão ao emprestar ferramentas, entregar EPIs e retirar material */
-function setFunc(a) { S.func = a; $('#dlfunc').innerHTML = a.map(f => `<option value="${esc(f.nome)}" label="${esc([f.matricula, f.funcao].filter(Boolean).join(' · '))}"></option>`).join(''); }
-const autofill = f => { const n = $('[name=funcionario]', f); n.onchange = n.oninput = () => { const x = (S.func || []).find(z => z.nome === n.value);
-  if (x) { const m = $('[name=matricula]', f), u = $('[name=funcao]', f); if (m) m.value = x.matricula || ''; if (u) u.value = x.funcao || ''; } }; };
+function setFunc(a) { S.func = a; $('#dlfunc').innerHTML = a.map(f => `<option value="${esc(f.nome)}" label="${esc(f.funcao || '')}"></option>`).join(''); }
+const autofill = f => { const n = $('[name=funcionario]', f); n.onchange = n.oninput = () => { const x = (S.func || []).find(z => z.nome === n.value), u = $('[name=funcao]', f); if (x && u) u.value = x.funcao || ''; }; };
 const MQE = { ATIVA: ['ok', 'Ativa'], POR_VENCER: ['warn', 'Por vencer'], VENCIDA: ['err', 'Vencida'], DEVOLVIDA: ['', 'Devolvida'] };
 const diasTxt = d => d == null ? '' : d < 0 ? 'atrasada ' + (-d) + ' d' : d === 0 ? 'vence hoje' : 'em ' + d + ' d';
 function maqBanner(m) {
@@ -163,9 +162,9 @@ async function scan(cb) {
   q.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, t => { if (done) return; done = 1; closeModal(); cb(t); }, () => {})
     .catch(() => { toast('Câmera indisponível. Use a digitação manual.', 'err'); S.q = null; });
 }
-function printHTML(title, body) {
+function printHTML(title, body, raw) {   // raw = true: imprime só o corpo (modelo próprio, sem o cabeçalho padrão)
   const p = $('#print'); p.className = 'rep';
-  p.innerHTML = `<div class="rh"><div class="logo"></div><div><h2>${esc(title)}</h2><small>Gerado em ${new Date().toLocaleString('pt-BR')} por ${esc(S.user.nombre)}</small></div></div>${body}`;
+  p.innerHTML = raw ? body : `<div class="rh"><div class="logo"></div><div><h2>${esc(title)}</h2><small>Gerado em ${new Date().toLocaleString('pt-BR')} por ${esc(S.user.nombre)}</small></div></div>${body}`;
   window.onafterprint = () => { p.className = ''; p.innerHTML = ''; };
   setTimeout(() => window.print(), 250);
 }
@@ -231,25 +230,25 @@ V.dash = async () => {
   <div class="kpi ok"><span>Ferramentas em uso</span><b>${h.EMPRESTADA} / ${h.total}</b><small>${h.EM_REPARO} em reparo · ${h.DISPONIVEL} disponíveis</small><div class="ring" style="--p:${pct}"><span>${pct}%</span></div></div>
   <div class="kpi err" style="cursor:pointer" onclick="go('alertas')"><span>Alertas de reposição</span><b>${d.totalBaixo}</b><small>ver em Alertas de estoque${d.epiBaixo ? ' · ' + d.epiBaixo + ' EPI(s) baixos' : ''}</small></div>
   <div class="kpi gold"><span>Movimentação de hoje</span><b>↑${num(hj.ent)} ↓${num(hj.sai)}</b><small>entradas · saídas</small></div></div>
-  <div class="cols"><div class="card"><h2>Últimas movimentações</h2>${d.ultMat.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd ${x.tipo === 'SAIDA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span> ${num(x.quantidade)} · ${esc(x.descricao)}<br><small class="hint">${esc(String(x.data).slice(0, 16))} · ${esc(x.pessoal || x.destino)}</small></p>`).join('') || '<p class="hint">Sem movimentações.</p>'}</div>
-  <div class="card"><h2>🛠️ Ferramentas</h2>${d.ultFer.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd gold">${esc(x.acao)}</span> ${esc(x.descricao)}<br><small class="hint">${esc(String(x.data).slice(0, 16))} · ${esc(x.responsavel || x.oficina)}</small></p>`).join('') || '<p class="hint">Sem movimentações.</p>'}</div></div>`;
+  <div class="g3"><div class="card"><h2>Últimas movimentações</h2>${d.ultMat.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd ${x.tipo === 'SAIDA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span> ${num(x.quantidade)} · ${esc(x.descricao)}<br><small class="hint">${esc(String(x.data).slice(0, 16))} · ${esc(x.pessoal || x.destino)}</small></p>`).join('') || '<p class="hint">Sem movimentações.</p>'}</div>
+  <div class="card"><h2>🛠️ Ferramentas</h2>${d.ultFer.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd gold">${esc(x.acao)}</span> ${esc(x.descricao)}<br><small class="hint">${esc(String(x.data).slice(0, 16))} · ${esc(x.responsavel || x.oficina)}</small></p>`).join('') || '<p class="hint">Sem movimentações.</p>'}</div>
+  <div class="card"><h2>⏳ Produtos a vencer (30 dias)</h2>${d.venc.map(x => `<p style="margin:8px 0;font-size:.88rem"><span class="bd">${esc(x.tipo)}</span> ${esc(x.descricao)} <span class="bd warn">${esc(x.dataValidade)}</span></p>`).join('') || '<p class="hint">Nenhum vencimento próximo.</p>'}</div></div>`;
 };
 
 /* ===== Materiais / Alertas ===== */
 async function cats(force) { if (!S.cats || force) { const r = await api('estoque.categorias'); S.cats = r ? r.categorias : []; } return S.cats; }
 const subsOf = n => (S.cats.find(c => c.nome === n) || { subs: [] }).subs;
 const MF = () => [{ k: 'sku', l: 'SKU (automático se vazio)' }, { k: 'descricao', l: 'Descrição do produto', r: 1, w: 2 },
-  { k: 'categoria', l: 'Categoria', t: 'select', o: S.cats.map(c => c.nome), r: 1 }, { k: 'subcategoria', l: 'Subcategoria', t: 'select', o: [] },
+  { k: 'categoria', l: 'Categoria', t: 'select', o: S.cats.map(c => c.nome), r: 1 }, { k: 'subcategoria', l: 'Subcategoria (escolha da lista ou digite uma nova)', t: 'sub' },
   { k: 'unidade', l: 'Unidade de medida', t: 'select', o: UN, r: 1 }, { k: 'preco', l: 'Preço unitário (R$)', t: 'number' },
   { k: 'quantidade', l: 'Quantidade', t: 'number', r: 1 }, { k: 'minimo', l: 'Estoque mínimo', t: 'number' },
   { k: 'dataChegada', l: 'Data de chegada', t: 'date' }, { k: 'dataValidade', l: 'Data de validade', t: 'date' },
-  { k: 'fornecedor', l: 'Fornecedor' }, { k: 'notaFiscal', l: 'Nº da nota fiscal' }];
-const subHook = f => { const c = $('[name=categoria]', f), s = $('[name=subcategoria]', f), cur = s.dataset.cur;
-  const fill = (keep) => { s.innerHTML = '<option value=""></option>' + subsOf(c.value).map(n => `<option ${n === keep ? 'selected' : ''}>${esc(n)}</option>`).join(''); };
-  fill(cur); c.onchange = () => fill(''); };
-function matForm(title, vals, fn, ok) {
-  const F = MF(); openForm(title, F, vals, fn, ok, f => { const s = $('[name=subcategoria]', f); s.dataset.cur = (vals && vals.subcategoria) || ''; subHook(f); });
-}
+  { k: 'fornecedor', l: 'Fornecedor' }, { k: 'notaFiscal', l: 'Nº da nota fiscal' },
+  { k: 'avisoEmail', l: 'Aviso por e-mail ao chegar perto do mínimo (vazio = automático; Diesel = Sim)', t: 'select', o: [['1', 'Sim'], ['0', 'Não']], w: 2 }];
+const subHook = f => { const c = $('[name=categoria]', f), dl = $('#dlsub');   // sugere as subcategorias da categoria escolhida (novas são criadas ao salvar)
+  const fill = () => { dl.innerHTML = subsOf(c.value).map(n => `<option value="${esc(n)}"></option>`).join(''); }; c.onchange = fill; fill(); };
+function matForm(title, vals, fn, ok) { openForm(title, MF(), vals, fn, ok, subHook); }
+
 V.mat = async (opt) => {
   opt = opt || {}; await cats(); const ed = can('estoque.escrever'), pre = S.pre; S.pre = null;
   const o = { action: 'estoque.matListar', box: '#lst', p: { q: pre ? pre.q : '', cat: '', sub: '', baixo: !!opt.baixo, ignorados: false, page: 1 },
@@ -291,7 +290,11 @@ V.mov = () => {
     <label class="f w2"><span>Tipo</span><select id="tp"><option value="SAIDA">Saída (retirada)</option><option value="ENTRADA">Entrada (reposição)</option></select></label>
     <label class="f"><span>Destino *</span><input id="dst" placeholder="Ex.: Torre A · 3º andar"></label><label class="f"><span>Retirado por *</span><input id="per" list="dlfunc" autocomplete="off"></label></div>
     <button class="btn gold full" id="reg">✔ Registrar movimentação</button></div></div>` : ''}
+  <h2 style="margin:22px 0 8px">Kits de materiais</h2><div class="tb"><span class="hint">Monte kits com os materiais da obra e use-os depois para preencher a lista de retirada.</span><span class="sp"></span>${can('estoque.escrever') ? '<button class="btn gold" id="nkm">+ Novo kit de materiais</button>' : ''}</div><div id="mkits" class="kits"></div>
   <h2 style="margin:22px 0 8px">Histórico recente</h2><div id="hist"></div>`;
+  const drawMK = () => { const ks = S.mkits || [], ed = can('estoque.escrever');
+    $('#mkits').innerHTML = ks.map((k, i) => `<div class="card"><div class="mh"><h2>🎒 ${esc(k.nome)}</h2><div>${mv ? `<button class="btn sm gold" data-ka="use" data-i="${i}">➕ Usar no pedido</button>` : ''}${ed ? ` <button class="btn sm" data-ka="ed" data-i="${i}">✏️</button> <button class="btn sm dng" data-ka="del" data-i="${i}">🗑️</button>` : ''}</div></div>
+      ${k.itens.map(it => `<p style="margin:4px 0;font-size:.88rem">${num(it.quantidade)} ${esc(it.unidade)} × <b>${esc(it.sku)}</b> ${esc(it.descricao)} <span class="bd ${it.estoque >= it.quantidade ? 'ok' : 'err'}">estoque ${num(it.estoque)}</span></p>`).join('')}</div>`).join('') || '<p class="hint">Nenhum kit de materiais cadastrado.</p>'; };
   const draw = () => { $('#cart').innerHTML = cart.length ? `<table><tbody>${cart.map((c, i) => `<tr><td><b>${esc(c.sku)}</b><br><small class="hint">${esc(c.descricao)}</small></td>
     <td style="width:120px"><input type="number" min="0" step="any" value="${c.quantidade}" data-q="${i}"><small class="hint">Estoque ${num(c.stock)} ${esc(c.unidade)}</small></td>
     <td class="ac"><button class="btn sm dng" data-r="${i}">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="hint">Nenhum material na lista.</p>'; };
@@ -299,9 +302,15 @@ V.mov = () => {
     const e = cart.find(c => c.id === m.id); if (e) e.quantidade++; else cart.push({ id: m.id, sku: m.sku, descricao: m.descricao, unidade: m.unidade, stock: m.quantidade, quantidade: 1 });
     $('#last').innerHTML = `<div class="lastscan"><b>${esc(m.sku)}</b> — ${esc(m.descricao)}<br><small>Estoque atual: ${num(m.quantidade)} ${esc(m.unidade)}</small></div>`;
     $('#cod').value = ''; draw(); $('#cod').focus(); };
-  const H = { action: 'estoque.movListar', box: '#hist', p: { page: 1, comFunc: !S.func }, cols: [['Data', x => esc(String(x.data).slice(0, 16))], ['SKU', x => esc(x.sku)], ['Descrição', x => esc(x.descricao)],
+  const H = { action: 'estoque.movListar', box: '#hist', p: { page: 1, comFunc: !S.func, comKits: !S.mkits }, after: r => { if (r.kits) { S.mkits = r.kits; delete H.p.comKits; drawMK(); } }, cols: [['Data', x => esc(String(x.data).slice(0, 16))], ['SKU', x => esc(x.sku)], ['Descrição', x => esc(x.descricao)],
     ['Tipo', x => `<span class="bd ${x.tipo === 'SAIDA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span>`], ['Qtd.', x => num(x.quantidade)],
     ['Destino', x => esc(x.destino)], ['Retirado por', x => esc(x.pessoal)], ['Usuário', x => esc(x.usuario)]] };
+  $('#mkits').onclick = e => { const b = e.target.closest('[data-ka]'); if (!b) return; const k = S.mkits[+b.dataset.i];
+    if (b.dataset.ka === 'ed') return kitEditor(k, 'MATERIAL', ks => { S.mkits = ks; drawMK(); });
+    if (b.dataset.ka === 'del') return confirmBox('Excluir o kit "' + k.nome + '"?', async () => { const x = await api('estoque.kitExcluir', { id: k.id }); if (x) { toast('Kit excluído', 'ok'); S.mkits = x.kits; drawMK(); } });
+    k.itens.forEach(it => { const c = cart.find(z => z.id === it.epiId); if (c) c.quantidade += it.quantidade; else cart.push({ id: it.epiId, sku: it.sku, descricao: it.descricao, unidade: it.unidade, stock: it.estoque, quantidade: it.quantidade }); });
+    draw(); toast('Kit "' + k.nome + '" adicionado ao pedido: ajuste as quantidades se precisar', 'ok'); };
+  if (can('estoque.escrever')) $('#nkm').onclick = () => kitEditor(null, 'MATERIAL', ks => { S.mkits = ks; drawMK(); });
   if (mv) {
     draw(); $('#add').onclick = () => addCode($('#cod').value);
     $('#cod').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addCode(e.target.value); } };   // leitores USB/Bluetooth
@@ -328,7 +337,7 @@ V.fer = () => {
       if (a === 'ed') openForm('Editar ferramenta', HF, x, async d => { d.id = x.id; const r = await api('estoque.ferSalvar', d); if (r) { toast('Ferramenta atualizada', 'ok'); renderList(o); } return r; }, 'Salvar alterações');
       if (a === 'del') confirmBox('Excluir "' + x.descricao + '"?', async () => { if (await api('estoque.ferExcluir', { id: x.id })) { toast('Ferramenta excluída', 'ok'); renderList(o); } }); } };
   const step = (x, acao) => {
-    const F = { EMPRESTAR: [{ k: 'responsavel', l: 'Funcionário que recebe a ferramenta', r: 1, w: 2, t: 'func' }],
+    const F = { EMPRESTAR: [{ k: 'responsavel', l: 'Funcionário que recebe a ferramenta', r: 1, w: 2, t: 'func' }, { k: 'assinatura', t: 'sig', l: 'Assinatura digital de quem recebe a ferramenta (opcional)' }],
       DEVOLVER: [{ k: 'assinatura', t: 'sig', l: 'Assinatura digital de ' + (x.responsavel || 'quem devolve') + ' (devolução)' }],
       REPARO: [{ k: 'oficina', l: 'Oficina / assistência técnica', r: 1 }, { k: 'ordemServico', l: 'Nº da ordem de serviço', r: 1 }] }[acao];
     const send = async d => { d.id = x.id; d.acao = acao; const r = await api('estoque.ferMover', d); if (r) { toast('Estado: ' + (EST[r.estado] || ['', r.estado])[1], 'ok'); renderList(o); } return r; };
@@ -355,6 +364,53 @@ V.fer = () => {
   renderList(o);
 };
 
+/* ===== Editor de kits (EPIs ou materiais): digite para buscar o item ===== */
+async function kitEditor(kit, tipo, done) {
+  const isEpi = tipo === 'EPI', r = isEpi ? await api('estoque.epiOpcoes') : (S.matOps ? { materiais: S.matOps } : await api('estoque.matOpcoes')); if (!r) return;
+  const ops = isEpi ? r.epis : r.materiais; if (!isEpi) S.matOps = ops;
+  const byName = {}, byId = {}; ops.forEach(o2 => { byName[o2.nome] = o2; byId[o2.id] = o2; });
+  const nm = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  let nome = kit ? kit.nome : (isEpi ? 'Kit Inicial' : ''), itens = kit ? kit.itens.map(i => ({ epiId: i.epiId, quantidade: i.quantidade, txt: (byId[i.epiId] || {}).nome || '' })) : [];
+  if (!kit && isEpi) [['capacete', 1], ['oculos', 1], ['luva', 2], ['botina|bota', 1], ['auricular', 1], ['colete', 1]].forEach(s => { const re = new RegExp(s[0]), o2 = ops.find(x => re.test(nm(x.nome))); if (o2) itens.push({ epiId: o2.id, quantidade: s[1], txt: o2.nome }); });
+  if (!itens.length) itens = [{ epiId: '', quantidade: 1, txt: '' }];
+  const m = $('#modal'), draw = () => {
+    m.innerHTML = `<div class="mb"><form class="card mc"><div class="mh"><h2>${kit ? 'Editar' : 'Novo'} kit de ${isEpi ? 'EPIs' : 'materiais'}</h2><button type="button" class="x" data-x>×</button></div>
+    <datalist id="dlkit">${ops.map(o2 => `<option value="${esc(o2.nome)}"></option>`).join('')}</datalist>
+    <div class="fg"><label class="f w2"><span>Nome do kit *</span><input id="kn" required value="${esc(nome)}" placeholder="${isEpi ? 'Ex.: Kit Inicial' : 'Ex.: Kit tomada e interruptor'}"></label>
+    <div class="f w2"><span>${isEpi ? 'EPIs' : 'Materiais'} do kit (digite para buscar)</span>${itens.map((it, i) => `<div class="krow"><input list="dlkit" autocomplete="off" data-k="e" data-i="${i}" value="${esc(it.txt)}" placeholder="Buscar ${isEpi ? 'EPI' : 'SKU ou descrição'}…">
+      <input type="number" min="0" step="any" value="${it.quantidade}" data-k="q" data-i="${i}"><button type="button" class="btn sm dng" data-del="${i}">✕</button></div>`).join('')}
+      <button type="button" class="btn sm" id="kadd">+ Adicionar item</button>${!kit && isEpi ? '<span class="hint">Sugestão inicial montada com os EPIs cadastrados; ajuste conforme a função.</span>' : ''}</div></div>
+    <div class="mf"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn pri">✔ Salvar kit</button></div></form></div>`;
+    const f = $('form', m);
+    $('#kn').oninput = e => { nome = e.target.value; };
+    f.oninput = f.onchange = e => { const t = e.target; if (t.dataset.k === 'e') { itens[+t.dataset.i].txt = t.value; itens[+t.dataset.i].epiId = (byName[t.value] || {}).id || ''; } if (t.dataset.k === 'q') itens[+t.dataset.i].quantidade = parseFloat(t.value) || 0; };
+    f.onclick = e => { if (e.target.id === 'kadd') { itens.push({ epiId: '', quantidade: 1, txt: '' }); draw(); } const d = e.target.closest('[data-del]'); if (d) { itens.splice(+d.dataset.del, 1); if (!itens.length) itens.push({ epiId: '', quantidade: 1, txt: '' }); draw(); } };
+    f.onsubmit = async e => { e.preventDefault(); const ok = itens.filter(i => i.epiId && +i.quantidade > 0); if (itens.some(i => i.txt && !i.epiId)) return toast('Escolha os itens a partir da lista de sugestões', 'err');
+      const x = await api('estoque.kitSalvar', { id: kit && kit.id, tipo: tipo, nome: nome, itens: ok }); if (x) { closeModal(); toast('Kit salvo', 'ok'); done(x.kits); } };
+  };
+  m.hidden = false; draw();
+}
+
+/* ===== Ficha de controle e entrega de EPI (modelo oficial da obra) — imprimir / salvar em PDF ===== */
+async function fichaEpi(nome) {
+  const r = await api('estoque.epiFicha', { funcionario: nome }); if (!r) return;
+  const fd = s => { const x = String(s || '').slice(0, 10).split('-'); return x.length === 3 ? x.reverse().join('/') : ''; };
+  const img = s => String(s).startsWith('data:image/') ? `<img src="${s}" alt="assinatura">` : '';
+  const dev = x => !x.devolvida ? '' : fd(x.dataDevolucao) + (x.devolvida < x.quantidade ? `<br><small>(${num(x.devolvida)} de ${num(x.quantidade)})</small>` : '');
+  const rows = r.linhas.map(x => `<tr><td class="c">${fd(x.data)}</td><td class="c">${dev(x)}</td><td class="c">${num(x.quantidade)}</td><td>${esc(x.descricao)}${x.tamanho ? ' · ' + esc(x.tamanho) : ''}</td><td class="c">${esc(x.ca || '')}</td><td class="c sg">${img(x.assinatura)}</td></tr>`);
+  while (rows.length < 20) rows.push('<tr><td></td><td></td><td></td><td></td><td></td><td></td></tr>');   // linhas em branco para preencher à mão, como no modelo
+  printHTML('Ficha de EPI', `<style>@page{size:A4 portrait;margin:10mm}</style><div class="fe">
+    <table class="fe-h"><tr><td class="logoc"><div class="logo"></div></td><td class="tit">FICHA DE CONTROLE E ENTREGA DE EQUIPAMENTO<br>DE PROTEÇÃO INDIVIDUAL<br>E.P.I</td></tr></table>
+    <table class="fe-d"><tr><td style="width:46%"><small>NOME:</small><b>${esc(r.funcionario)}</b></td><td style="width:27%"><small>Nº DE REGISTRO:</small></td><td><small>DATA DA ADMISSÃO:</small></td></tr>
+    <tr><td><small>FUNÇÃO:</small><b>${esc(r.funcao || '')}</b></td><td><small>SEÇÃO:</small></td><td><small>DATA DA DEMISSÃO:</small></td></tr></table>
+    <div class="fe-t"><p>Declaro para os devidos fins, que recebi os EPI's acima descritos e me comprometo:</p>
+      <ul><li>Usá-los apenas para a finalidade a que se destinam;</li><li>Responsabilizar-me por sua guarda e conservação;</li><li>Comunicar ao empregador qualquer modificação que os tornem impróprios para o uso;</li>
+      <li>Responsabilizar-me pela danificação do E.P.I devido ao uso inadequado ou fora das atividades a que se destina, bem como pelo seu extravio.</li></ul>
+      <p>Declaro ainda estar ciente de que o uso é obrigatório.<br>Sob pena de ser punido conforme Lei nº 6.514, de 22/12/1977, artigo 158.<br>Declaro, ainda, que recebi treinamento referente ao uso do E.P.I e as Normas de Segurança do Trabalho.</p>
+      <p class="fe-a"><b>DATA: _____/_____/_____</b> &nbsp;&nbsp; <b>ASSINATURA DO FUNCIONÁRIO:</b> ______________________________</p></div>
+    <table class="fe-g"><thead><tr><th colspan="2">DATA</th><th rowspan="2">QUAN</th><th rowspan="2">DESCRIÇÃO DO E.P.I</th><th rowspan="2">Nº DO<br>C.A</th><th rowspan="2">ASSINATURA</th></tr><tr><th>RETIRADA</th><th>DEVOLUÇÃO</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`, true);
+}
+
 /* ===== EPIs: compra (entrada), estoque e entrega a funcionários ===== */
 V.epi = () => {
   const ed = can('estoque.escrever'), mvp = can('estoque.movimentar'), UE = ['PAR', 'UN', 'CX', 'KIT', 'PÇ'];
@@ -365,17 +421,22 @@ V.epi = () => {
   const epiQ = x => ({ codigo: x.codigo, descricao: x.descricao + (x.tamanho ? ' · ' + x.tamanho : '') });
   const both = async () => { const r = await api('estoque.epiInicial', { lp: o.p, hp: H.p }); if (!r) return;   // lista + histórico + kits + funcionários em 1 chamada
     renderList(o, r.lista); renderList(H, r.hist); S.kits = r.kits; drawKits(); setFunc(r.funcionarios); };
-  const entregar = x => openForm('Entregar: ' + esc(x.descricao) + (x.tamanho ? ' · ' + esc(x.tamanho) : ''), [{ k: 'funcionario', l: 'Funcionário que recebe', r: 1, w: 2, t: 'func' }, { k: 'matricula', l: 'Matrícula / documento' }, { k: 'funcao', l: 'Função' },
+  const entregar = x => openForm('Entregar: ' + esc(x.descricao) + (x.tamanho ? ' · ' + esc(x.tamanho) : ''), [{ k: 'funcionario', l: 'Funcionário que recebe', r: 1, w: 2, t: 'func' }, { k: 'funcao', l: 'Função' },
     { k: 'quantidade', l: 'Quantidade (disponível: ' + num(x.quantidade) + ' ' + esc(x.unidade) + ')', t: 'number', r: 1 }, { k: 'assinatura', t: 'sig', l: 'Assinatura digital do funcionário (opcional)' }], { quantidade: 1 },
-    async d => { const r = await api('estoque.epiMovimentar', { tipo: 'ENTREGA', itens: [{ id: x.id, quantidade: d.quantidade }], funcionario: d.funcionario, matricula: d.matricula, funcao: d.funcao, assinatura: d.assinatura });
+    async d => { const r = await api('estoque.epiMovimentar', { tipo: 'ENTREGA', itens: [{ id: x.id, quantidade: d.quantidade }], funcionario: d.funcionario, funcao: d.funcao, assinatura: d.assinatura });
       if (r) { toast('Entrega registrada: estoque descontado', 'ok'); both(); } return r; }, 'Registrar entrega', autofill);
+  const devolver = x => openForm('Devolução: ' + esc(x.descricao) + (x.tamanho ? ' · ' + esc(x.tamanho) : ''), [{ k: 'funcionario', l: 'Funcionário que devolve', r: 1, w: 2, t: 'func' }, { k: 'quantidade', l: 'Quantidade devolvida', t: 'number', r: 1 },
+    { k: 'reintegrar', l: 'Volta ao estoque?', t: 'select', o: [['0', 'Não (desgastado / trocado)'], ['1', 'Sim (em bom estado)']] }, { k: 'assinatura', t: 'sig', l: 'Assinatura digital de quem devolve (opcional)' }], { quantidade: 1, reintegrar: '0' },
+    async d => { const r = await api('estoque.epiMovimentar', { tipo: 'DEVOLUCAO', itens: [{ id: x.id, quantidade: d.quantidade }], funcionario: d.funcionario, reintegrar: d.reintegrar, assinatura: d.assinatura });
+      if (r) { toast('Devolução registrada', 'ok'); both(); } return r; }, 'Registrar devolução');
   const o = { action: 'estoque.epiListar', box: '#lst', p: { q: '', baixo: false, page: 1 },
     cols: [['Código', x => esc(x.codigo)], ['EPI', x => esc(x.descricao) + (x.tamanho ? ` <small class="hint">· ${esc(x.tamanho)}</small>` : '')], ['CA', x => esc(x.ca || '—')],
       ['Estoque', x => `<span class="bd ${+x.minimo > 0 && +x.quantidade <= +x.minimo ? 'err' : 'ok'}">${num(x.quantidade)} ${esc(x.unidade)}</span>`], ['Mín.', x => num(x.minimo)], ['Validade', x => valB(x.validade)]],
-    act: (x, i) => btn('qr', i, 'QR') + (mvp ? btn('out', i, '🤝 Entregar', 'gold') + btn('in', i, '📥 Entrada') : '') + (ed ? btn('ed', i, '✏️') + btn('del', i, '🗑️', 'dng') : ''),
+    act: (x, i) => btn('qr', i, 'QR') + (mvp ? btn('out', i, '🤝 Entregar', 'gold') + btn('ret', i, '↩ Devolução') + btn('in', i, '📥 Entrada') : '') + (ed ? btn('ed', i, '✏️') + btn('del', i, '🗑️', 'dng') : ''),
     on: (a, x) => {
       if (a === 'qr') showQR(epiQ(x), 'E');
       if (a === 'out') entregar(x);
+      if (a === 'ret') devolver(x);
       if (a === 'in') openForm('Entrada (compra): ' + esc(x.descricao), [{ k: 'quantidade', l: 'Quantidade comprada', t: 'number', r: 1 }, { k: 'notaFiscal', l: 'Nº da nota fiscal' }, { k: 'fornecedor', l: 'Fornecedor' },
         { k: 'validade', l: 'Validade do lote (opcional · atualiza o EPI)', t: 'date' }], {}, async d => { const r = await api('estoque.epiMovimentar', { tipo: 'ENTRADA', itens: [{ id: x.id, quantidade: d.quantidade }], notaFiscal: d.notaFiscal, fornecedor: d.fornecedor, validade: d.validade });
         if (r) { toast('Entrada registrada', 'ok'); both(); } return r; }, 'Registrar entrada');
@@ -383,8 +444,8 @@ V.epi = () => {
       if (a === 'del') confirmBox('Excluir "' + x.descricao + '"?', async () => { if (await api('estoque.epiExcluir', { id: x.id })) { toast('EPI excluído', 'ok'); both(); } }); } };
   const H = { action: 'estoque.epiHistorico', box: '#hist', p: { page: 1, funcionario: '', tipo: '' },
     cols: [['Data', x => esc(String(x.data).slice(0, 16))], ['EPI', x => esc(x.descricao) + (x.tamanho ? ` <small class="hint">· ${esc(x.tamanho)}</small>` : '')],
-      ['Tipo', x => `<span class="bd ${x.tipo === 'ENTREGA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : ''}">${esc(x.tipo)}</span>`], ['Qtd.', x => num(x.quantidade)],
-      ['Funcionário', x => x.funcionario ? esc(x.funcionario) + (x.matricula || x.funcao ? `<br><small class="hint">${esc([x.matricula, x.funcao].filter(Boolean).join(' · '))}</small>` : '') : '—'],
+      ['Tipo', x => `<span class="bd ${x.tipo === 'ENTREGA' ? 'warn' : x.tipo === 'ENTRADA' ? 'ok' : x.tipo === 'DEVOLUCAO' ? 'gold' : ''}">${esc(x.tipo)}</span>`], ['Qtd.', x => num(x.quantidade)],
+      ['Funcionário', x => x.funcionario ? esc(x.funcionario) + (x.funcao ? `<br><small class="hint">${esc(x.funcao)}</small>` : '') : '—'],
       ['Obs.', x => esc(x.obs || '')], ['Assin.', x => x.assinado ? '✍️' : '']] };
 
   /* --- Kits (ex.: Kit Inicial): vários EPIs entregues de uma vez --- */
@@ -394,34 +455,13 @@ V.epi = () => {
       ${k.itens.map(it => `<p style="margin:4px 0;font-size:.88rem">${num(it.quantidade)} × ${esc(it.descricao)}${it.tamanho ? ' · ' + esc(it.tamanho) : ''} <span class="bd ${it.estoque >= it.quantidade ? 'ok' : 'err'}">estoque ${num(it.estoque)}</span></p>`).join('')}</div>`).join('')
       || '<p class="hint">Nenhum kit cadastrado. Crie o "Kit Inicial" com os EPIs entregues na admissão.</p>';
   }
-  async function kitEditor(kit) {
-    const r = await api('estoque.epiOpcoes'); if (!r) return; const ops = r.epis; const nm = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    let nome = kit ? kit.nome : 'Kit Inicial', itens = kit ? kit.itens.map(i => ({ epiId: i.epiId, quantidade: i.quantidade })) : [];
-    if (!kit) { [['capacete', 1], ['oculos', 1], ['luva', 2], ['botina|bota', 1], ['auricular', 1], ['colete', 1]].forEach(s => { const re = new RegExp(s[0]), o2 = ops.find(x => re.test(nm(x.nome))); if (o2) itens.push({ epiId: o2.id, quantidade: s[1] }); }); }
-    if (!itens.length) itens = [{ epiId: '', quantidade: 1 }];
-    const m = $('#modal'), draw = () => {
-      m.innerHTML = `<div class="mb"><form class="card mc"><div class="mh"><h2>${kit ? 'Editar kit' : 'Novo kit'}</h2><button type="button" class="x" data-x>×</button></div>
-      <div class="fg"><label class="f w2"><span>Nome do kit *</span><input id="kn" required value="${esc(nome)}"></label>
-      <div class="f w2"><span>EPIs do kit</span>${itens.map((it, i) => `<div class="krow"><select data-k="e" data-i="${i}"><option value=""></option>${ops.map(o2 => `<option value="${esc(o2.id)}" ${o2.id === it.epiId ? 'selected' : ''}>${esc(o2.nome)}</option>`).join('')}</select>
-        <input type="number" min="0" step="any" value="${it.quantidade}" data-k="q" data-i="${i}"><button type="button" class="btn sm dng" data-del="${i}">✕</button></div>`).join('')}
-        <button type="button" class="btn sm" id="kadd">+ Adicionar EPI</button>${!kit ? '<span class="hint">Sugestão inicial montada com os EPIs cadastrados; ajuste conforme a função.</span>' : ''}</div></div>
-      <div class="mf"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn pri">✔ Salvar kit</button></div></form></div>`;
-      const f = $('form', m);
-      $('#kn').oninput = e => { nome = e.target.value; };
-      f.oninput = f.onchange = e => { const t = e.target; if (t.dataset.k === 'e') itens[+t.dataset.i].epiId = t.value; if (t.dataset.k === 'q') itens[+t.dataset.i].quantidade = parseFloat(t.value) || 0; };
-      f.onclick = e => { if (e.target.id === 'kadd') { itens.push({ epiId: '', quantidade: 1 }); draw(); } const d = e.target.closest('[data-del]'); if (d) { itens.splice(+d.dataset.del, 1); if (!itens.length) itens.push({ epiId: '', quantidade: 1 }); draw(); } };
-      f.onsubmit = async e => { e.preventDefault(); const x = await api('estoque.kitSalvar', { id: kit && kit.id, nome, itens: itens.filter(i => i.epiId && +i.quantidade > 0) });
-        if (x) { closeModal(); toast('Kit salvo', 'ok'); S.kits = x.kits; drawKits(); } };
-    };
-    m.hidden = false; draw();
-  }
   $('#view').innerHTML = `<h1>EPIs</h1><p class="sub">Compras (entradas), estoque, QR e entrega a funcionários da obra. A entrega desconta o estoque.</p>
   <div class="tb"><input type="search" id="q" placeholder="Buscar EPI, código, tamanho ou CA…"><label class="chk"><input type="checkbox" id="bj">Estoque baixo</label><button class="btn" id="sc">📷 Escanear</button><span class="sp"></span>
   <button class="btn" id="pl">🖨️ Etiquetas (página)</button>${ed ? '<button class="btn gold" id="nw">+ Novo EPI (compra)</button>' : ''}</div><div id="lst"></div>
   <h2 style="margin:22px 0 8px">Kits de EPIs</h2><div class="tb"><span class="hint">Entregue vários EPIs de uma vez, por exemplo o kit da admissão.</span><span class="sp"></span>${ed ? '<button class="btn gold" id="nk">+ Novo kit</button>' : ''}</div><div id="kits" class="kits"></div>
   <h2 style="margin:22px 0 8px">Entradas e entregas</h2>
-  <div class="tb"><input type="search" id="hf" placeholder="Filtrar por funcionário ou matrícula…"><select id="ht"><option value="">Todos os movimentos</option><option value="ENTREGA">Entregas</option><option value="ENTRADA">Entradas</option></select>
-  <button class="btn" id="pf">🖨️ Ficha do funcionário</button></div><div id="hist"></div>`;
+  <div class="tb"><input type="search" id="hf" placeholder="Filtrar por funcionário…"><select id="ht"><option value="">Todos os movimentos</option><option value="ENTREGA">Entregas</option><option value="DEVOLUCAO">Devoluções</option><option value="ENTRADA">Entradas</option></select>
+  <button class="btn" id="pf">📄 Ficha do funcionário (PDF)</button></div><div id="hist"></div>`;
   $('#q').oninput = debounce(e => { o.p.q = e.target.value; o.p.page = 1; renderList(o); });
   $('#bj').onchange = e => { o.p.baixo = e.target.checked; o.p.page = 1; renderList(o); };
   $('#pl').onclick = () => o.rows && o.rows.length && labels(o.rows.map(epiQ), 'E');
@@ -429,19 +469,15 @@ V.epi = () => {
   $('#hf').oninput = debounce(e => { H.p.funcionario = e.target.value; H.p.page = 1; renderList(H); });
   $('#ht').onchange = e => { H.p.tipo = e.target.value; H.p.page = 1; renderList(H); };
   $('#kits').onclick = e => { const b = e.target.closest('[data-ka]'); if (!b) return; const k = S.kits[+b.dataset.i];
-    if (b.dataset.ka === 'ed') return kitEditor(k);
+    if (b.dataset.ka === 'ed') return kitEditor(k, 'EPI', ks => { S.kits = ks; drawKits(); });
     if (b.dataset.ka === 'del') return confirmBox('Excluir o kit "' + k.nome + '"?', async () => { const x = await api('estoque.kitExcluir', { id: k.id }); if (x) { toast('Kit excluído', 'ok'); S.kits = x.kits; drawKits(); } });
     openForm('Entregar kit: ' + esc(k.nome), [{ k: '_n', t: 'note', h: k.itens.map(i => num(i.quantidade) + ' × ' + esc(i.descricao) + (i.tamanho ? ' · ' + esc(i.tamanho) : '') + (i.estoque < i.quantidade ? ' ⚠️ <b>estoque insuficiente</b>' : '')).join('<br>') },
-      { k: 'funcionario', l: 'Funcionário que recebe', r: 1, w: 2, t: 'func' }, { k: 'matricula', l: 'Matrícula / documento' }, { k: 'funcao', l: 'Função' }, { k: 'assinatura', t: 'sig', l: 'Assinatura digital do funcionário (opcional)' }], {},
-      async d => { const r = await api('estoque.kitEntregar', { kitId: k.id, funcionario: d.funcionario, matricula: d.matricula, funcao: d.funcao, assinatura: d.assinatura });
+      { k: 'funcionario', l: 'Funcionário que recebe', r: 1, w: 2, t: 'func' }, { k: 'funcao', l: 'Função' }, { k: 'assinatura', t: 'sig', l: 'Assinatura digital do funcionário (opcional)' }], {},
+      async d => { const r = await api('estoque.kitEntregar', { kitId: k.id, funcionario: d.funcionario, funcao: d.funcao, assinatura: d.assinatura });
         if (r) { toast('Kit entregue (' + r.registrados + ' itens): estoque descontado', 'ok'); both(); } return r; }, 'Entregar kit', autofill); };
-  $('#pf').onclick = async () => { const f = $('#hf').value.trim(); if (!f) return toast('Digite o nome ou a matrícula do funcionário', 'err');
-    const r = await api('estoque.epiHistorico', { funcionario: f, tipo: 'ENTREGA', size: 100, page: 1 }); if (!r) return;
-    const rows = r.rows.slice().reverse().map(x => `<tr><td>${esc(String(x.data).slice(0, 16))}</td><td>${esc(x.descricao)}</td><td>${esc(x.tamanho)}</td><td>${esc(x.ca)}</td><td>${num(x.quantidade)}</td><td>${x.assinado ? 'Assinada' : ''}</td></tr>`).join('');
-    printHTML('Ficha de entrega de EPIs — ' + f, `<div class="tw"><table><thead><tr><th>Data</th><th>EPI</th><th>Tam.</th><th>CA</th><th>Qtd.</th><th>Assinatura digital</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Sem entregas</td></tr>'}</tbody></table></div>
-      <p style="margin-top:40px;font-size:12px">Declaro ter recebido os EPIs acima e estar ciente da obrigação de utilizá-los corretamente.</p><p style="margin-top:40px">______________________________<br>Assinatura do funcionário</p>`); };
+  $('#pf').onclick = () => { const f = $('#hf').value.trim(); if (!f) return toast('Digite o nome do funcionário no filtro ao lado', 'err'); fichaEpi(f); };
   if (ed) { $('#nw').onclick = () => openForm('Novo EPI (compra)', EF, { unidade: 'PAR', quantidade: 0 }, async d => { const r = await api('estoque.epiSalvar', d); if (r) { toast('EPI cadastrado: ' + r.codigo, 'ok'); both(); setTimeout(() => showQR(epiQ({ codigo: r.codigo, descricao: d.descricao, tamanho: d.tamanho }), 'E'), 0); } return r; }, 'Registrar EPI');
-    $('#nk').onclick = () => kitEditor(null); }
+    $('#nk').onclick = () => kitEditor(null, 'EPI', ks => { S.kits = ks; drawKits(); }); }
   both();
 };
 
@@ -480,20 +516,21 @@ V.maq = () => {
 /* ===== Funcionários da obra ===== */
 V.func = () => {
   const mv = can('estoque.movimentar'), ed = can('estoque.escrever');
-  const FF = [{ k: 'nome', l: 'Nome completo', r: 1, w: 2 }, { k: 'matricula', l: 'Matrícula / documento' }, { k: 'funcao', l: 'Função' }, { k: 'equipe', l: 'Empresa / equipe', w: 2 }, { k: 'telefone', l: 'Telefone' }];
+  const FF = [{ k: 'nome', l: 'Nome', r: 1 }, { k: 'sobrenome', l: 'Sobrenome', r: 1 }, { k: 'funcao', l: 'Função', w: 2 }];
   const o = { action: 'estoque.funListar', box: '#lst', p: { q: '', page: 1 },
-    cols: [['Nome', x => `<b>${esc(x.nome)}</b>`], ['Matrícula', x => esc(x.matricula || '—')], ['Função', x => esc(x.funcao || '—')], ['Empresa / equipe', x => esc(x.equipe || '—')], ['Telefone', x => esc(x.telefone || '—')]],
-    act: (x, i) => (mv ? btn('ed', i, '✏️') : '') + (ed ? btn('del', i, '🗑️', 'dng') : ''),
+    cols: [['Nome', x => `<b>${esc(x.nome)}</b>`], ['Sobrenome', x => esc(x.sobrenome)], ['Função', x => esc(x.funcao || '—')]],
+    act: (x, i) => btn('fi', i, '📄 Ficha de EPIs') + (mv ? btn('ed', i, '✏️') : '') + (ed ? btn('del', i, '🗑️', 'dng') : ''),
     on: (a, x) => {
+      if (a === 'fi') fichaEpi(x.nome + ' ' + x.sobrenome);
       if (a === 'ed') openForm('Editar funcionário', FF, x, async d => { d.id = x.id; const r = await api('estoque.funSalvar', d); if (r) { setFunc(r.funcionarios); toast('Funcionário atualizado', 'ok'); renderList(o); } return r; }, 'Salvar alterações');
-      if (a === 'del') confirmBox('Excluir "' + x.nome + '"?', async () => { const r = await api('estoque.funExcluir', { id: x.id }); if (r) { setFunc(r.funcionarios); toast('Funcionário excluído', 'ok'); renderList(o); } }); } };
-  $('#view').innerHTML = `<h1>Funcionários</h1><p class="sub">Cadastro de todos os funcionários da obra. Eles aparecem como sugestão ao emprestar ferramentas, entregar EPIs e retirar materiais.</p>
-  <div class="tb"><input type="search" id="q" placeholder="Buscar nome, matrícula, função ou equipe…"><span class="sp"></span>${mv ? '<button class="btn" id="lt">📋 Cadastrar em lote</button><button class="btn gold" id="nw">+ Novo funcionário</button>' : ''}</div><div id="lst"></div>`;
+      if (a === 'del') confirmBox('Excluir "' + x.nome + ' ' + x.sobrenome + '"?', async () => { const r = await api('estoque.funExcluir', { id: x.id }); if (r) { setFunc(r.funcionarios); toast('Funcionário excluído', 'ok'); renderList(o); } }); } };
+  $('#view').innerHTML = `<h1>Funcionários</h1><p class="sub">Nome, sobrenome e função. Eles aparecem como sugestão ao emprestar ferramentas, entregar EPIs e retirar materiais.</p>
+  <div class="tb"><input type="search" id="q" placeholder="Buscar nome ou função…"><span class="sp"></span>${mv ? '<button class="btn" id="lt">📋 Cadastrar em lote</button><button class="btn gold" id="nw">+ Novo funcionário</button>' : ''}</div><div id="lst"></div>`;
   $('#q').oninput = debounce(e => { o.p.q = e.target.value; o.p.page = 1; renderList(o); });
   if (mv) {
     $('#nw').onclick = () => openForm('Novo funcionário', FF, {}, async d => { const r = await api('estoque.funSalvar', d); if (r) { setFunc(r.funcionarios); toast('Funcionário cadastrado', 'ok'); renderList(o); } return r; }, 'Registrar funcionário');
-    $('#lt').onclick = () => openForm('Cadastrar funcionários em lote', [{ k: 'texto', t: 'textarea', r: 1, w: 2, l: 'Uma linha por funcionário: nome;matrícula;função;empresa (pode colar do Excel)', ph: 'João Silva;101;Pedreiro;Empreiteira A\nMaria Souza;102;Eletricista;Empreiteira B' }], {},
-      async d => { const r = await api('estoque.funLote', d); if (r) { setFunc(r.funcionarios); toast(r.criados + ' cadastrado(s)' + (r.ignorados ? ', ' + r.ignorados + ' ignorado(s) (sem nome ou matrícula repetida)' : ''), 'ok'); renderList(o); } return r; }, 'Cadastrar');
+    $('#lt').onclick = () => openForm('Cadastrar funcionários em lote', [{ k: 'texto', t: 'textarea', r: 1, w: 2, l: 'Uma linha por funcionário: nome;sobrenome;função (pode colar do Excel)', ph: 'João;Silva;Pedreiro\nMaria;Souza;Eletricista' }], {},
+      async d => { const r = await api('estoque.funLote', d); if (r) { setFunc(r.funcionarios); toast(r.criados + ' cadastrado(s)' + (r.ignorados ? ', ' + r.ignorados + ' ignorado(s) (nome repetido ou incompleto)' : ''), 'ok'); renderList(o); } return r; }, 'Cadastrar');
   }
   renderList(o);
 };
