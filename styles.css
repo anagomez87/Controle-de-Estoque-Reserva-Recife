@@ -110,3 +110,21 @@ canvas.sig{touch-action:none;border:2px dashed var(--bd);border-radius:10px;back
 textarea{resize:vertical;min-height:140px}
 
 .kpi>span:first-child{max-width:calc(100% - 66px)}
+
+/* ficha individual de EPI (A4 paisagem) */
+.fh{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:10px 0}.fh small{display:block;color:#555;font-size:10px;text-transform:uppercase;letter-spacing:.05em}.fh b{font-size:15px}
+.ficha{width:100%;border-collapse:collapse;font-size:11px}.ficha th{background:#14123A;color:#fff;border:1px solid #14123A;text-align:center;padding:5px}
+.ficha td{border:1px solid #999;padding:4px 6px;height:42px;vertical-align:middle}.ficha .c{text-align:center}.ficha td img{max-height:38px;max-width:130px}
+@media print{.ficha th{-webkit-print-color-adjust:exact;print-color-adjust:exact}.ficha tr{break-inside:avoid}}
+
+/* ficha de controle e entrega de EPI (modelo oficial, A4 retrato) */
+.fe{color:#000;font-family:Arial,Helvetica,sans-serif;font-size:11px}.fe table{width:100%;border-collapse:collapse}.fe td,.fe th{border:1px solid #000;padding:3px 6px}
+.fe-h .logoc{width:30%;height:70px;text-align:center}.fe-h .logo{width:62px;max-width:62px;margin:0 auto;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.fe-h .tit{text-align:center;font-weight:700;font-size:13px;line-height:1.35}
+.fe-d td{height:34px;vertical-align:top}.fe-d small{display:block;font-weight:700;font-size:10px}.fe-d b{font-size:12px;font-weight:600}
+.fe-t{border:1px solid #000;border-top:0;padding:8px 10px;line-height:1.45}.fe-t p{margin:4px 0}.fe-t ul{list-style:none;margin:2px 0 2px 14px;padding:0}.fe-t li::before{content:"✓ ";font-weight:700}
+.fe-a{margin-top:16px!important}
+.fe-g{margin-top:0}.fe-g th{background:#fff;text-align:center;font-size:10px;padding:2px}.fe-g thead{display:table-header-group}.fe-g td{height:24px}.fe-g td.c{text-align:center}.fe-g td.sg img{max-height:22px;max-width:110px}.fe-g td small{font-size:8px}
+.fe-g th:nth-child(1),.fe-g th:nth-child(2){width:14%}
+@media print{.rep .fe td,.rep .fe th{border:1px solid #000;padding:3px 6px}.fe-g tr{break-inside:avoid}}
+.fe-g th{color:#000;font-weight:700;letter-spacing:0;font-size:10px;white-space:normal}.fe-g td,.fe-d td{font-size:11px}
